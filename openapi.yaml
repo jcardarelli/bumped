@@ -9,14 +9,25 @@ info:
     encoding and return JSON. Pass `HX-Request: true` on `update`/`delete` to
     receive the HTMX partials the UI uses instead of JSON.
   version: 1.0.0
+  contact:
+    name: Bumped maintainers
+    url: https://github.com/jcardarelli/bumped
 servers:
   - url: http://localhost:8083
     description: Local development server
 
+tags:
+  - name: meta
+    description: Health check and entry points
+  - name: restaurants
+    description: Restaurant list, detail, and mutations
+
 paths:
   /ping:
     get:
+      tags: [meta]
       summary: Health check
+      description: Returns `pong` when the server is up.
       operationId: ping
       responses:
         "200":
@@ -29,7 +40,9 @@ paths:
 
   /:
     get:
+      tags: [meta]
       summary: Root redirect
+      description: Redirects browsers to the restaurant list.
       operationId: root
       responses:
         "302":
@@ -37,6 +50,7 @@ paths:
 
   /api/v1/restaurants:
     get:
+      tags: [restaurants]
       summary: List restaurants
       description: HTML list page with inline update/delete controls.
       operationId: listRestaurants
@@ -52,6 +66,7 @@ paths:
 
   /api/v1/restaurant/{id}:
     get:
+      tags: [restaurants]
       summary: Show a restaurant
       description: HTML detail page for a single restaurant.
       operationId: getRestaurant
@@ -73,6 +88,7 @@ paths:
 
   /api/v1/restaurant/create:
     post:
+      tags: [restaurants]
       summary: Create a restaurant
       description: |
         `name`, `address`, and `chef` are required (non-blank). `stars`
@@ -105,6 +121,7 @@ paths:
 
   /api/v1/restaurant/update/{id}:
     patch:
+      tags: [restaurants]
       summary: Partially update a restaurant
       description: |
         Only the fields present in the request are changed; omitted fields keep
@@ -155,7 +172,9 @@ paths:
 
   /api/v1/restaurant/delete/{id}:
     delete:
+      tags: [restaurants]
       summary: Delete a restaurant
+      description: Removes the restaurant; reports 404 when the id does not exist.
       operationId: deleteRestaurant
       parameters:
         - $ref: "#/components/parameters/Id"

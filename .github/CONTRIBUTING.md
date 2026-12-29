@@ -52,6 +52,17 @@ When adding or changing persisted fields:
 - Always write all columns explicitly in inserts/updates, since pre-goose databases may have nullable detail columns.
 - Call out the migration and rollout impact in the pull request's Deployment Notes.
 
+## API changes
+
+The public API contract lives in [`openapi.yaml`](../openapi.yaml) at the repository root. When adding, removing, or changing a route or a request/response field:
+
+- Update `openapi.yaml` in the same pull request — `go test ./...` fails when the router and the spec drift apart (`TestOpenAPISpecMatchesRoutes` in `internal/server/openapi_test.go`).
+- The OpenAPI workflow lints the spec with Spectral (warnings fail the build). Run it locally with:
+
+```sh
+npx --yes @stoplight/spectral-cli@6 lint openapi.yaml --fail-severity warn
+```
+
 ## Reporting bugs and security issues
 
 Use the repository's bug report or feature request form for public issues. Report suspected vulnerabilities privately according to [`SECURITY.md`](SECURITY.md), and never include secrets or sensitive database contents in public issues.

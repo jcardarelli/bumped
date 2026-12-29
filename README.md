@@ -56,7 +56,7 @@ Container build settings live in `.ko.yaml`.
 
 ## API
 
-The API is documented as an [OpenAPI 3.0 specification](openapi.yaml) — endpoints, request bodies (JSON or form), and error responses. Load it in any OpenAPI tool (Swagger Editor, Postman, `redocly preview-docs openapi.yaml`) for interactive docs.
+The API is documented as an [OpenAPI 3.0 specification](openapi.yaml) — endpoints, request bodies (JSON or form), and error responses. Load it in any OpenAPI tool (Swagger Editor, Postman, `redocly preview-docs openapi.yaml`) for interactive docs. CI keeps the spec honest: a Go test fails when the router and the spec drift apart, and Spectral lints the document on every change.
 
 ## Contributing and security
 
