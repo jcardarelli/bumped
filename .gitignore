@@ -4,6 +4,8 @@
 *.db-wal
 /bumped
 /bumped.exe
+/bumped-cli
+/bumped-cli.exe
 /coverage.out
 *.test
 /vendor/
