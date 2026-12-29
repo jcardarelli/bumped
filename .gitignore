@@ -3,3 +3,4 @@ nocodb/restaurants.db
 /bumped.exe
 /vendor/
 /node_modules/
+/.pi/
