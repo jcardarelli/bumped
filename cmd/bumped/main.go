@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/jcardarelli/bumped/internal/server"
+	"github.com/jcardarelli/bumped/internal/store"
 )
 
 func main() {
@@ -13,13 +14,13 @@ func main() {
 		log.Fatalln("env var DB must be set and non-empty")
 	}
 
-	database, err := server.OpenDatabase(dbPath)
+	restaurantStore, err := store.Open(dbPath)
 	if err != nil {
 		log.Fatal("Error initializing database:", err)
 	}
-	defer database.Close()
+	defer restaurantStore.Close()
 
-	router, err := server.NewRouter(database)
+	router, err := server.NewRouter(restaurantStore)
 	if err != nil {
 		log.Fatal("Error setting up router:", err)
 	}

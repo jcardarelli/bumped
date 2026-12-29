@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jcardarelli/bumped/internal/server"
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -17,14 +17,14 @@ func newListCmd(opts *rootOptions) *cobra.Command {
 		Short:   "List restaurants",
 		PreRunE: opts.preRun,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			restaurants, err := opts.store.list(strings.TrimSpace(state))
+			restaurants, err := opts.store.List(strings.TrimSpace(state))
 			if err != nil {
 				return fmt.Errorf("listing restaurants: %w", err)
 			}
 
 			out := cmd.OutOrStdout()
 			if jsonOutput {
-				items := make([]server.Restaurant, 0, len(restaurants))
+				items := make([]store.Restaurant, 0, len(restaurants))
 				for _, r := range restaurants {
 					items = append(items, jsonReady(r))
 				}

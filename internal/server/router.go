@@ -1,14 +1,14 @@
 package server
 
 import (
-	"database/sql"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jcardarelli/bumped/internal/store"
 )
 
 // NewRouter is the single router definition shared by main() and tests.
-func NewRouter(database *sql.DB) (*gin.Engine, error) {
+func NewRouter(restaurantStore *store.Store) (*gin.Engine, error) {
 	tmpl, err := parseTemplateFS()
 	if err != nil {
 		return nil, err
@@ -17,7 +17,7 @@ func NewRouter(database *sql.DB) (*gin.Engine, error) {
 	router := gin.Default()
 	router.SetHTMLTemplate(tmpl)
 
-	h := &restaurantHandler{db: database}
+	h := &restaurantHandler{store: restaurantStore}
 
 	router.GET("/ping", func(c *gin.Context) {
 		c.String(http.StatusOK, "pong")

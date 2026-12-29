@@ -8,12 +8,12 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/jcardarelli/bumped/internal/server"
+	"github.com/jcardarelli/bumped/internal/store"
 )
 
 // jsonReady returns a copy safe for JSON output: nil lists become empty slices
 // so script consumers never see null arrays.
-func jsonReady(r server.Restaurant) server.Restaurant {
+func jsonReady(r store.Restaurant) store.Restaurant {
 	if r.Staff == nil {
 		r.Staff = []string{}
 	}
@@ -36,7 +36,7 @@ func writeJSON(w io.Writer, value any) error {
 }
 
 // writeRestaurantsTable renders the compact list view used by `list`.
-func writeRestaurantsTable(w io.Writer, restaurants []server.Restaurant) error {
+func writeRestaurantsTable(w io.Writer, restaurants []store.Restaurant) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNAME\tSTARS\tSTATE\tCHEF")
 	for _, r := range restaurants {
@@ -47,7 +47,7 @@ func writeRestaurantsTable(w io.Writer, restaurants []server.Restaurant) error {
 
 // writeRestaurantDetails renders the full key/value view used by `show`,
 // `create`, and `update`.
-func writeRestaurantDetails(w io.Writer, r server.Restaurant) error {
+func writeRestaurantDetails(w io.Writer, r store.Restaurant) error {
 	lines := [][2]string{
 		{"ID", strconv.Itoa(r.ID)},
 		{"Name", r.Name},

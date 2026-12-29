@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
 // rootOptions carries state shared across commands for one invocation.
 type rootOptions struct {
 	dbPath string
-	store  *store
+	store  *store.Store
 }
 
 // preRun resolves the database path (--db flag, then the DB environment
@@ -27,7 +28,7 @@ func (o *rootOptions) preRun(*cobra.Command, []string) error {
 	if path == "" {
 		return errors.New("no database specified: pass --db or set the DB environment variable")
 	}
-	db, err := openStore(path)
+	db, err := store.Open(path)
 	if err != nil {
 		return fmt.Errorf("opening database %q: %w", path, err)
 	}
@@ -54,7 +55,7 @@ func main() {
 
 	err := root.Execute()
 	if opts.store != nil {
-		_ = opts.store.close()
+		_ = opts.store.Close()
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
