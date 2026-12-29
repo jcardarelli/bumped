@@ -45,7 +45,7 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { database.Close() })
 
-	// Opening again must be a no-op (migrations are recorded and idempotent).
+	// Reopening must not fail or re-apply already recorded migrations.
 	again, err := openDatabase(path)
 	require.NoError(t, err)
 	again.Close()
@@ -113,11 +113,8 @@ func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
 	assert.Equal(t, expectedMigrationCount(t), versions)
 }
 
-// expectedMigrationCount derives how many goose migrations should be recorded
-// from the files on disk, so this test does not need a manual bump every time a
-// migration is added. Embedded *.sql files and numbered *.go files (e.g.
-// 00002_*.go, but not embed.go) each count as one migration. Go tests run with
-// the package directory as the working directory.
+// expectedMigrationCount counts *.sql and numeric-prefixed *.go files in
+// migrations/ so adding a migration does not require editing this test.
 func expectedMigrationCount(t *testing.T) int {
 	t.Helper()
 
@@ -160,7 +157,7 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 		);
 		INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus)
 		VALUES ('Current Place', 2, '2 New St', 'New Chef', 'NY', 'https://new.example', 'Current row', '10-6', '["Ada"]', '[]', '[]');
-		-- Row written before these columns existed, so they are NULL.
+		-- Omitted nullable columns are inserted as NULL.
 		INSERT INTO restaurants (name, stars, address, chef, state, website, info)
 		VALUES ('Null Place', 0, '3 Null St', 'Null Chef', 'TX', 'https://null.example', 'Row with NULLs');
 	`)
@@ -177,8 +174,6 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 	assert.Equal(t, "10-6", restaurant.Hours)
 	assert.Equal(t, []string{"Ada"}, restaurant.Staff)
 
-	// Migration 00002 cannot tighten the nullable columns in place, but it
-	// backfills NULLs to '' so rows read the same as on a fresh database.
 	restaurant, err = scanRestaurant(database.QueryRow("SELECT " + restaurantColumns + " FROM restaurants WHERE id = 2"))
 	require.NoError(t, err)
 	assert.Equal(t, "Null Place", restaurant.Name)

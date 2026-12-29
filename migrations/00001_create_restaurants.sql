@@ -15,6 +15,5 @@ CREATE TABLE IF NOT EXISTS restaurants (
 );
 
 -- +goose Down
--- Intentionally a no-op: 00001 is also recorded as applied on pre-goose
--- databases via CREATE TABLE IF NOT EXISTS, so dropping the table here could
--- destroy pre-existing restaurant data on rollback.
+-- No-op: goose still records 00001 as applied on pre-goose databases, and
+-- dropping restaurants on rollback would destroy their pre-existing data.
