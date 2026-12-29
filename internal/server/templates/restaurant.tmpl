@@ -16,6 +16,30 @@
 		<h2>Chef</h2>
 		<p>{{.Chef}}</p>
 	</div>
+	{{if .Hours}}
+	<div>
+		<h2>Hours</h2>
+		<p>{{.Hours}}</p>
+	</div>
+	{{end}}
+	{{if .Staff}}
+	<div>
+		<h2>Staff</h2>
+		<ul>{{range .Staff}}<li>{{.}}</li>{{end}}</ul>
+	</div>
+	{{end}}
+	{{if .Photos}}
+	<div>
+		<h2>Photos</h2>
+		<ul>{{range .Photos}}<li>{{.}}</li>{{end}}</ul>
+	</div>
+	{{end}}
+	{{if .Menus}}
+	<div>
+		<h2>Menus</h2>
+		<ul>{{range .Menus}}<li>{{.}}</li>{{end}}</ul>
+	</div>
+	{{end}}
 	<div>
 		<h2>About</h2>
 		<p>{{.Info}}</p>
