@@ -60,4 +60,4 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **Error Handling**: 
     - Use `log.Println` for request-level errors to avoid crashing the server.
     - Avoid `log.Fatal` or `panic` inside HTTP handlers unless you intend to shut down the entire application.
-- **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Docker image defaults to `DB=/data/restaurants.db`.
+- **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Container images are built with `ko` (`.ko.yaml`); pass `DB` and `GIN_MODE=release` at runtime.

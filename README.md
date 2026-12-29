@@ -5,23 +5,47 @@ Golang API for managing restaurant info
 * Gin Web Framework for routing
 * SQLite via `modernc.org/sqlite` (pure Go, CGO not required)
 
-## Docker
-```
-docker build -t bumped:latest .
-docker run -p 8083:8083 -v bumped-data:/data --rm bumped:latest
-```
-The image sets `DB=/data/restaurants.db` by default. Open `http://localhost:8083/` for the restaurant list or `http://localhost:8083/ping` for health checks.
+## Local Development (Go)
 
-## Build
-```
-go build -o bumped .
-```
+### Prerequisites
+* Go 1.27+ (no CGO or C compiler required)
 
-## Run locally
-`DB` must point to a SQLite database file, and the binary embeds its HTML templates so it can run from any directory:
-```
+### Run
+Set `DB` to the SQLite file path (the database file and `restaurants` table are created automatically on startup):
+
+macOS / Linux:
+```sh
 DB=/tmp/bumped.db go run .
 ```
+
+Windows (PowerShell):
+```powershell
+$env:DB = "$env:TEMP\bumped.db"
+go run .
+```
+
+The server listens on `http://localhost:8083` (`/` redirects to the restaurant list; `/ping` returns `pong`).
+
+### Build
+```sh
+go build -o bumped .
+DB=/tmp/bumped.db ./bumped
+```
+HTML templates are embedded in the binary (`go:embed`), so it can be run from any directory. Set `GIN_MODE=release` to disable Gin's debug output.
+
+### Test
+```sh
+go test ./...
+go vet ./...
+```
+
+## Container (`ko`)
+Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
+```sh
+IMAGE=$(ko build --local --base-import-paths .)
+docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/restaurants.db --rm "$IMAGE"
+```
+Container build settings live in `.ko.yaml`.
 
 ## API
 * `GET /api/v1/restaurants` — HTML list with inline update/delete controls
