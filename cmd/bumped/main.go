@@ -4,7 +4,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/jcardarelli/fancy-api/internal/server"
+	"github.com/jcardarelli/bumped/internal/server"
 )
 
 func main() {

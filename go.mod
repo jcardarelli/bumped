@@ -1,4 +1,4 @@
-module github.com/jcardarelli/fancy-api
+module github.com/jcardarelli/bumped
 
 go 1.27.5
 

@@ -3,7 +3,7 @@ package server
 import (
 	"database/sql"
 
-	"github.com/jcardarelli/fancy-api/migrations"
+	"github.com/jcardarelli/bumped/migrations"
 
 	// Register the pure-Go SQLite driver.
 	_ "modernc.org/sqlite"

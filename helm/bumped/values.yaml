@@ -1,4 +1,4 @@
-# Default values for fancy-api.
+# Default values for bumped.
 
 # SQLite is a single-node database; keep a single replica when using local/PVC storage.
 replicaCount: 1

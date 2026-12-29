@@ -2,9 +2,9 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "fancy-api.fullname" . }}-data
+  name: {{ include "bumped.fullname" . }}-data
   labels:
-    {{- include "fancy-api.labels" . | nindent 4 }}
+    {{- include "bumped.labels" . | nindent 4 }}
 spec:
   accessModes:
     - ReadWriteOnce
