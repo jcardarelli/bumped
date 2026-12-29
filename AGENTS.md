@@ -18,7 +18,9 @@ All `Restaurant` fields are persisted to SQLite:
 - **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries.
 
 ### SQLite Schema
-Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`.
+Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
+
+**Note**: on databases upgraded from pre-goose builds, the four detail columns keep their original nullable definition (SQLite cannot tighten constraints in place); their `NULL` values are backfilled to `''` so data reads identically to a fresh database. Always write all columns explicitly, as the `INSERT` in `main.go` does.
 ```sql
 CREATE TABLE IF NOT EXISTS restaurants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

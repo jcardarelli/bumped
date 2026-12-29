@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -105,7 +107,32 @@ func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
 
 	var versions int
 	require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM goose_db_version WHERE is_applied = 1 AND version_id > 0").Scan(&versions))
-	assert.Equal(t, 2, versions)
+	assert.Equal(t, expectedMigrationCount(t), versions)
+}
+
+// expectedMigrationCount derives how many goose migrations should be recorded
+// from the files on disk, so this test does not need a manual bump every time a
+// migration is added. Embedded *.sql files and numbered *.go files (e.g.
+// 00002_*.go, but not embed.go) each count as one migration. Go tests run with
+// the package directory as the working directory.
+func expectedMigrationCount(t *testing.T) int {
+	t.Helper()
+
+	sqlFiles, err := filepath.Glob(filepath.Join("migrations", "*.sql"))
+	require.NoError(t, err)
+	goFiles, err := filepath.Glob(filepath.Join("migrations", "*.go"))
+	require.NoError(t, err)
+
+	numberedGoFiles := 0
+	for _, file := range goFiles {
+		name := filepath.Base(file)
+		if underscore := strings.IndexByte(name, '_'); underscore > 0 {
+			if _, err := strconv.Atoi(name[:underscore]); err == nil {
+				numberedGoFiles++
+			}
+		}
+	}
+	return len(sqlFiles) + numberedGoFiles
 }
 
 func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) {
@@ -130,6 +157,9 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 		);
 		INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus)
 		VALUES ('Current Place', 2, '2 New St', 'New Chef', 'NY', 'https://new.example', 'Current row', '10-6', '["Ada"]', '[]', '[]');
+		-- Row written before these columns existed, so they are NULL.
+		INSERT INTO restaurants (name, stars, address, chef, state, website, info)
+		VALUES ('Null Place', 0, '3 Null St', 'Null Chef', 'TX', 'https://null.example', 'Row with NULLs');
 	`)
 	require.NoError(t, err)
 	require.NoError(t, existing.Close())
@@ -143,4 +173,20 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 	assert.Equal(t, "Current Place", restaurant.Name)
 	assert.Equal(t, "10-6", restaurant.Hours)
 	assert.Equal(t, []string{"Ada"}, restaurant.Staff)
+
+	// Migration 00002 cannot tighten the nullable columns in place, but it
+	// backfills NULLs to '' so rows read the same as on a fresh database.
+	restaurant, err = scanRestaurant(database.QueryRow("SELECT " + restaurantColumns + " FROM restaurants WHERE id = 2"))
+	require.NoError(t, err)
+	assert.Equal(t, "Null Place", restaurant.Name)
+	assert.Equal(t, "", restaurant.Hours)
+	assert.Empty(t, restaurant.Staff)
+	assert.Empty(t, restaurant.Photos)
+	assert.Empty(t, restaurant.Menus)
+
+	for _, column := range []string{"hours", "staff", "photos", "menus"} {
+		var nulls int
+		require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM restaurants WHERE "+column+" IS NULL").Scan(&nulls))
+		assert.Zero(t, nulls, "column %s still has NULLs", column)
+	}
 }
