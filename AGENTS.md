@@ -4,7 +4,7 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 
 ## Project Architecture
 
-- **Main Entry Point**: `main.go` contains the server initialization, database schema creation, and routing.
+- **Main Entry Point**: `main.go` contains the server initialization, database migrations, and routing.
 - **Routing**: Routes are defined in `newRouter(database)` in `router.go`, shared by `main()` and tests.
 - **Templates**: HTML templates are located in `templates/` and embedded into the binary via `go:embed` (`templateFiles` in `main.go`), so the binary does not depend on the working directory.
 - **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
@@ -12,9 +12,9 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 ## Data Model & Schema
 
 ### `Restaurant` Struct
-The `Restaurant` struct in `main.go` contains more fields than the current SQLite schema.
-- **Fields in DB**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`.
-- **Fields NOT in DB**: `hours`, `staff`, `photos`, `menus`.
+All `Restaurant` fields are persisted to SQLite:
+- **Scalar fields**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`, `hours`.
+- **List fields** (`staff`, `photos`, `menus`): stored as JSON-encoded `TEXT` columns and decoded in `scanRestaurant`.
 - **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries.
 
 ### SQLite Schema
@@ -28,7 +28,11 @@ CREATE TABLE IF NOT EXISTS restaurants (
     chef TEXT NOT NULL,
     state TEXT NOT NULL,
     website TEXT NOT NULL,
-    info TEXT NOT NULL
+    info TEXT NOT NULL,
+    hours TEXT,
+    staff TEXT,
+    photos TEXT,
+    menus TEXT
 );
 ```
 
@@ -37,7 +41,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 ### Input Methods
 **IMPORTANT**: Mutation endpoints accept **Form Data** and **JSON**. Form handling supports both plain names (`name`, `stars`, ...) and legacy `update*` prefixes; JSON uses the plain field names.
 
-- **POST `/api/v1/restaurant/create`**: Accepts form fields or JSON: `name`, `stars` (integer 0–3), `address`, `chef` (required), plus optional `state`, `website`, `info`. Returns `201` with the created `Restaurant` JSON.
+- **POST `/api/v1/restaurant/create`**: Accepts form fields or JSON: `name`, `stars` (integer 0–3), `address`, `chef` (required), plus optional `state`, `website`, `info`, `hours`, `staff`, `photos`, `menus`. Returns `201` with the created `Restaurant` JSON.
 - **PATCH `/api/v1/restaurant/update/:id`**: Performs a partial update using the URL `:id` parameter (`updateId` is ignored). Accepts the same fields as create or legacy `update*` form fields (`updateName`, etc.). Returns `200` with the full updated `Restaurant` JSON, or a table-row HTML fragment when `HX-Request: true`.
 - **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `templates/deleted.tmpl` otherwise.
 
