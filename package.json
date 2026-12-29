@@ -6,5 +6,8 @@
     "@semantic-release/github": "11.0.0",
     "@semantic-release/release-notes-generator": "14.1.1",
     "semantic-release": "25.0.9"
+  },
+  "dependencies": {
+    "danger": "14.2.2"
   }
 }
