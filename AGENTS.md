@@ -15,7 +15,7 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 All `Restaurant` fields are persisted to SQLite:
 - **Scalar fields**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`, `hours`.
 - **List fields** (`staff`, `photos`, `menus`): stored as JSON-encoded `TEXT` columns and decoded in `scanRestaurant`.
-- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
 
 ### SQLite Schema
 Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
@@ -69,3 +69,4 @@ CREATE TABLE IF NOT EXISTS restaurants (
     - Use `log.Println` for request-level errors to avoid crashing the server.
     - Avoid `log.Fatal` or `panic` inside HTTP handlers unless you intend to shut down the entire application.
 - **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Container images are built with `ko` (`.ko.yaml`); pass `DB` and `GIN_MODE=release` at runtime.
+- **Shell Scripts**: Always follow the [Google shell style guide](https://google.github.io/styleguide/shellguide.html): `#!/bin/bash`, two-space indent, `"${var}"` expansions, `[[ ]]` tests, `$(...)` substitution, errors to stderr. Exception: skip the guide's verbose function-header comment blocks (Description/Globals/Arguments/Outputs/Returns) — keep function comments brief.

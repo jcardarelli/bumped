@@ -1,0 +1,2 @@
+# Shell scripts must keep LF endings so their shebangs work on every platform.
+*.sh text eol=lf
