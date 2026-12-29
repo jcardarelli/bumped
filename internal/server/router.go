@@ -42,6 +42,7 @@ func (h *restaurantHandler) routes() []route {
 		{http.MethodGet, "/ping", h.ping},
 		{http.MethodGet, "/", h.redirectToRestaurantList},
 		{http.MethodGet, "/api/v1/restaurants", h.getRestaurantsHTML},
+		{http.MethodGet, "/api/v1/restaurants/search", h.searchRestaurants},
 		{http.MethodGet, "/api/v1/restaurant/{id}", h.getRestaurantByIDHTML},
 		{http.MethodPost, "/api/v1/restaurant/create", h.createRestaurant},
 		{http.MethodPatch, "/api/v1/restaurant/update/{id}", h.updateRestaurant},

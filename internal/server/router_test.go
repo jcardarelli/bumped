@@ -289,3 +289,60 @@ func TestRestaurantDetailPageShowsDetailFields(t *testing.T) {
 	assert.NotContains(t, page, "<h2>Photos</h2>")
 	assert.NotContains(t, page, "<h2>Menus</h2>")
 }
+
+func TestSearchRestaurantsEndpoint(t *testing.T) {
+	router, restaurantStore := newTestRouter(t)
+
+	createTestRestaurant(t, router) // Alinea; info "Chicago tasting menu"
+	_, err := restaurantStore.Create(store.Restaurant{
+		Name: "Seafood Tower", Address: "9 Bay St", Chef: "Ana", State: "CA",
+		Info: "oyster bar and tasting counter",
+	})
+	require.NoError(t, err)
+
+	// The list page carries the search form.
+	writer := performRequest(router, http.MethodGet, "/api/v1/restaurants", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Body.String(), `action="/api/v1/restaurants/search"`)
+
+	// Single match.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	body := writer.Body.String()
+	assert.Contains(t, body, "Alinea")
+	assert.Contains(t, body, "1 result")
+	assert.NotContains(t, body, "Seafood Tower")
+
+	// Multiple matches share one ranked page.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=tasting", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	body = writer.Body.String()
+	assert.Contains(t, body, "2 results")
+	assert.Contains(t, body, "Alinea")
+	assert.Contains(t, body, "Seafood Tower")
+
+	// Limit caps the number of rendered rows.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=tasting&limit=1", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Equal(t, 1, strings.Count(writer.Body.String(), ">View</a>"), "limit=1 must render exactly one row")
+
+	// No matches still renders the page.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=xyzzy", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	body = writer.Body.String()
+	assert.Contains(t, body, "0 results")
+	assert.NotContains(t, body, "Alinea")
+
+	// Missing or blank query is a 400.
+	for _, target := range []string{"/api/v1/restaurants/search", "/api/v1/restaurants/search?q=", "/api/v1/restaurants/search?q=%20%20"} {
+		writer = performRequest(router, http.MethodGet, target, "", nil, nil)
+		requireStatus(t, writer, http.StatusBadRequest)
+		assert.Contains(t, writer.Body.String(), "q is required")
+	}
+
+	// Invalid limits are a 400.
+	for _, limit := range []string{"abc", "0", "-1", "101"} {
+		writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea&limit="+limit, "", nil, nil)
+		requireStatus(t, writer, http.StatusBadRequest)
+	}
+}
