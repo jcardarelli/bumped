@@ -16,6 +16,15 @@ go vet ./...
 go test ./...
 ```
 
+To match the test and security checks in Go CI exactly, also run (these must stay aligned with `.github/workflows/go-ci.yml`):
+
+```sh
+go test -race -covermode=atomic -coverprofile=coverage.out ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+```
+
+Unlike normal builds and tests, `go test -race` requires CGO and a C compiler. If your local environment does not have one (for example, a default Windows setup), run `go test ./...` locally and rely on Go CI for race-enabled tests.
+
 The server listens on `0.0.0.0:8083` and exposes `/ping` for health checks. See [`README.md`](README.md) for Windows run commands, build instructions, and container usage.
 
 For Helm changes, install Helm locally and run:
