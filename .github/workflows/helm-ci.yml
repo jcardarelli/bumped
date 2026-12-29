@@ -1,0 +1,38 @@
+name: Helm CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "helm/**"
+      - ".github/workflows/helm-ci.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "helm/**"
+      - ".github/workflows/helm-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint-and-template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Lint chart
+        run: helm lint helm/bumped
+      - name: Render chart with defaults
+        run: helm template bumped helm/bumped >/dev/null
+      - name: Render chart with optional features
+        run: >-
+          helm template bumped helm/bumped
+          --set persistence.enabled=false,ingress.enabled=true,autoscaling.enabled=true
+          >/dev/null
