@@ -15,20 +15,20 @@ Set `DB` to the SQLite file path (the database file and `restaurants` table are 
 
 macOS / Linux:
 ```sh
-DB=/tmp/bumped.db go run .
+DB=/tmp/bumped.db go run ./cmd/bumped
 ```
 
 Windows (PowerShell):
 ```powershell
 $env:DB = "$env:TEMP\bumped.db"
-go run .
+go run ./cmd/bumped
 ```
 
 The server listens on `http://localhost:8083` (`/` redirects to the restaurant list; `/ping` returns `pong`).
 
 ### Build
 ```sh
-go build -o bumped .
+go build -o bumped ./cmd/bumped
 DB=/tmp/bumped.db ./bumped
 ```
 HTML templates are embedded in the binary (`go:embed`), so it can be run from any directory. Set `GIN_MODE=release` to disable Gin's debug output.
@@ -42,7 +42,7 @@ go vet ./...
 ## Container (`ko`)
 Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```sh
-IMAGE=$(ko build --local --base-import-paths .)
+IMAGE=$(ko build --local --base-import-paths ./cmd/bumped)
 docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/restaurants.db --rm "$IMAGE"
 ```
 Container build settings live in `.ko.yaml`.

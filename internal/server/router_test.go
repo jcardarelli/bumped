@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -19,13 +19,13 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	database, err := openDatabase(filepath.Join(t.TempDir(), "test.db"))
+	database, err := OpenDatabase(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { database.Close() })
 
-	router, err := newRouter(database)
+	router, err := NewRouter(database)
 	if err != nil {
 		t.Fatalf("new router: %v", err)
 	}

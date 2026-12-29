@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -41,17 +41,17 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
 
-	database, err := openDatabase(path)
+	database, err := OpenDatabase(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { database.Close() })
 
 	// Reopening must not fail or re-apply already recorded migrations.
-	again, err := openDatabase(path)
+	again, err := OpenDatabase(path)
 	require.NoError(t, err)
 	again.Close()
 
 	gin.SetMode(gin.TestMode)
-	router, err := newRouter(database)
+	router, err := NewRouter(database)
 	require.NoError(t, err)
 
 	writer := performRequest(router, http.MethodGet, "/api/v1/restaurant/1", "", nil, nil)
@@ -99,7 +99,7 @@ func restaurantColumnNames(t *testing.T, database *sql.DB) map[string]bool {
 }
 
 func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
-	database, err := openDatabase(filepath.Join(t.TempDir(), "fresh.db"))
+	database, err := OpenDatabase(filepath.Join(t.TempDir(), "fresh.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { database.Close() })
 
@@ -113,14 +113,17 @@ func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
 	assert.Equal(t, expectedMigrationCount(t), versions)
 }
 
+// migrationsDir locates the repository-level goose migrations from this package.
+var migrationsDir = filepath.Join("..", "..", "migrations")
+
 // expectedMigrationCount counts *.sql and numeric-prefixed *.go files in
 // migrations/ so adding a migration does not require editing this test.
 func expectedMigrationCount(t *testing.T) int {
 	t.Helper()
 
-	sqlFiles, err := filepath.Glob(filepath.Join("migrations", "*.sql"))
+	sqlFiles, err := filepath.Glob(filepath.Join(migrationsDir, "*.sql"))
 	require.NoError(t, err)
-	goFiles, err := filepath.Glob(filepath.Join("migrations", "*.go"))
+	goFiles, err := filepath.Glob(filepath.Join(migrationsDir, "*.go"))
 	require.NoError(t, err)
 
 	numberedGoFiles := 0
@@ -164,7 +167,7 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, existing.Close())
 
-	database, err := openDatabase(path)
+	database, err := OpenDatabase(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { database.Close() })
 
@@ -198,11 +201,11 @@ func TestRollbackDoesNotDropLegacyRestaurants(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
 
-	database, err := openDatabase(path)
+	database, err := OpenDatabase(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { database.Close() })
 
-	provider, err := goose.NewProvider(goose.DialectSQLite3, database, os.DirFS("migrations"))
+	provider, err := goose.NewProvider(goose.DialectSQLite3, database, os.DirFS(migrationsDir))
 	require.NoError(t, err)
 	_, err = provider.DownTo(context.Background(), 0)
 	require.NoError(t, err)

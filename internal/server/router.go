@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"database/sql"
@@ -7,8 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// newRouter is the single router definition shared by main() and tests.
-func newRouter(database *sql.DB) (*gin.Engine, error) {
+// NewRouter is the single router definition shared by main() and tests.
+func NewRouter(database *sql.DB) (*gin.Engine, error) {
 	tmpl, err := parseTemplateFS()
 	if err != nil {
 		return nil, err

@@ -2,7 +2,7 @@ defaultBaseImage: cgr.dev/chainguard/static:latest-tzdata
 builds:
   - id: bumped
     dir: .
-    main: .
+    main: ./cmd/bumped
     env:
       - CGO_ENABLED=0
     flags:
