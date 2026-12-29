@@ -1,8 +1,15 @@
 .git
 .github
 .pi
+.idea
+.vscode
+node_modules
 helm
 vendor
+coverage.out
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 bumped
 bumped.exe
