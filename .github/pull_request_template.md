@@ -7,10 +7,18 @@
 <!-- Bullet the main changes reviewers should focus on. -->
 -
 
+## Impact
+
+<!-- Describe user-facing, API, or operational impact. -->
+
 ## Testing
 
 <!-- List the automated tests and manual checks you ran. -->
 -
+
+## Security
+
+<!-- Note auth, input validation, data exposure, or other security implications. Write "None" if not applicable. -->
 
 ## Deployment Notes
 
