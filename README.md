@@ -5,12 +5,13 @@ Golang API for managing restaurant info
 * Gin Web Framework for routing
 * SQLite via `modernc.org/sqlite` (pure Go, CGO not required)
 
-## Docker
+## Container (`ko`)
+Container images are built directly from Go source using [`ko`](https://ko.build/) (configured in `.ko.yaml`):
 ```
-docker build -t bumped:latest .
-docker run -p 8083:8083 -v bumped-data:/data --rm bumped:latest
+IMAGE=$(ko build --local --base-import-paths .)
+docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/restaurants.db --rm "$IMAGE"
 ```
-The image sets `DB=/data/restaurants.db` by default. Open `http://localhost:8083/` for the restaurant list or `http://localhost:8083/ping` for health checks.
+Open `http://localhost:8083/` for the restaurant list or `http://localhost:8083/ping` for health checks.
 
 ## Build
 ```

@@ -22,19 +22,19 @@ jobs:
         run: |
           go test ./...
           go vet ./...
-      - uses: docker/setup-buildx-action@v3
-      - name: Build the Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile
-          load: true
-          tags: bumped:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - uses: ko-build/setup-ko@v0.10
+      - name: Build container image with ko
+        id: ko
+        run: |
+          IMAGE=$(ko build --local --base-import-paths --platform=linux/amd64 -t ci .)
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
       - name: Smoke test the container
         run: |
-          docker run -d --name bumped-smoke -p 8083:8083 bumped:ci
+          docker run -d --name bumped-smoke -p 8083:8083 \
+            --tmpfs /tmp:rw,mode=1777 \
+            -e GIN_MODE=release \
+            -e DB=/tmp/restaurants.db \
+            "${{ steps.ko.outputs.image }}"
           trap 'docker logs bumped-smoke; docker rm -f bumped-smoke' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:8083/ping; then
