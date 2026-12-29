@@ -248,9 +248,17 @@ func TestExplicitEmptyListClearsStoredList(t *testing.T) {
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
 	requireStatus(t, writer, http.StatusCreated)
 
-	body = []byte(`{"staff":[]}`)
+	body = []byte(`{"staff":[],"photos":[],"menus":[]}`)
 	writer = performRequest(router, http.MethodPatch, "/api/v1/restaurant/update/1", "application/json", body, nil)
 	requireStatus(t, writer, http.StatusOK)
+
+	// An explicitly cleared list must serialize as [], not null: the empty
+	// string stored in SQLite round-trips to nil, so the update response has
+	// to carry the in-memory (cleared) values.
+	assert.Contains(t, writer.Body.String(), `"staff":[]`)
+	assert.Contains(t, writer.Body.String(), `"photos":[]`)
+	assert.Contains(t, writer.Body.String(), `"menus":[]`)
+	assert.NotContains(t, writer.Body.String(), `"staff":null`)
 
 	var staff string
 	require.NoError(t, database.DB().QueryRow("SELECT staff FROM restaurants WHERE id = 1").Scan(&staff))

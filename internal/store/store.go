@@ -281,14 +281,14 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 		return Restaurant{}, ErrNotFound
 	}
 
-	updated, err := ScanRestaurant(tx.QueryRow("SELECT "+Columns+" FROM restaurants WHERE id = ?", id))
-	if err != nil {
-		return Restaurant{}, err
-	}
 	if err := tx.Commit(); err != nil {
 		return Restaurant{}, err
 	}
-	return updated, nil
+	// Return the merged record rather than re-scanning the row: empty lists
+	// are stored as '', and scanning '' back yields nil, which would erase
+	// the distinction between an explicitly cleared list ([] ) and an absent
+	// one. The in-memory record is exactly what was written above.
+	return current, nil
 }
 
 // Delete removes a restaurant by ID, returning ErrNotFound when nothing was
