@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement to the API, web UI, or operations.
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish, and why is the current behavior limiting?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, API shape, or operational change you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe workarounds or alternative designs you considered.
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Are you interested in contributing this change?
+      options:
+        - "Yes, I'd like to open a PR"
+        - "No, I'm just suggesting the idea"
