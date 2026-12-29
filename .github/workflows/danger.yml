@@ -3,6 +3,9 @@ name: Danger
 on:
   pull_request:
     branches: ["main"]
+    # Re-run Danger when the PR title or body is edited (the default types
+    # only cover opened/synchronize/reopened).
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
