@@ -70,6 +70,44 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	assert.Equal(t, []string{"dinner.pdf"}, restaurant.Menus)
 }
 
+func restaurantColumnNames(t *testing.T, database *sql.DB) map[string]bool {
+	t.Helper()
+	rows, err := database.Query("PRAGMA table_info(restaurants)")
+	require.NoError(t, err)
+	defer rows.Close()
+
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			columnTyp string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		require.NoError(t, rows.Scan(&cid, &name, &columnTyp, &notNull, &dfltValue, &pk))
+		columns[name] = true
+	}
+	require.NoError(t, rows.Err())
+	return columns
+}
+
+func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
+	database, err := openDatabase(filepath.Join(t.TempDir(), "fresh.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { database.Close() })
+
+	columns := restaurantColumnNames(t, database)
+	for _, column := range []string{"id", "name", "stars", "address", "chef", "state", "website", "info", "hours", "staff", "photos", "menus"} {
+		assert.True(t, columns[column], "missing column %s", column)
+	}
+
+	var versions int
+	require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM goose_db_version WHERE is_applied = 1 AND version_id > 0").Scan(&versions))
+	assert.Equal(t, 2, versions)
+}
+
 func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "current.db")
 

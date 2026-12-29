@@ -29,10 +29,10 @@ CREATE TABLE IF NOT EXISTS restaurants (
     state TEXT NOT NULL,
     website TEXT NOT NULL,
     info TEXT NOT NULL,
-    hours TEXT,
-    staff TEXT,
-    photos TEXT,
-    menus TEXT
+    hours TEXT NOT NULL DEFAULT '',
+    staff TEXT NOT NULL DEFAULT '',
+    photos TEXT NOT NULL DEFAULT '',
+    menus TEXT NOT NULL DEFAULT ''
 );
 ```
 
