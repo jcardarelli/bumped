@@ -11,7 +11,7 @@ if (!fs.existsSync(TEMPLATE_PATH)) {
   const template = fs.readFileSync(TEMPLATE_PATH, "utf8");
   const sections = [...template.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1].trim());
 
-  const body = pr.body || "";
+  const body = danger.github.pr.body || "";
   const missing = sections.filter((section) => !body.includes(`## ${section}`));
 
   if (missing.length > 0) {
