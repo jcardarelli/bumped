@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 
@@ -10,11 +11,13 @@ import (
 //go:embed *.sql
 var sqlFiles embed.FS
 
-// Up applies all pending migrations against db.
+// Up applies all pending migrations against db using an isolated goose
+// provider rather than package-level base FS and dialect state.
 func Up(db *sql.DB) error {
-	goose.SetBaseFS(sqlFiles)
-	if err := goose.SetDialect("sqlite3"); err != nil {
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, sqlFiles)
+	if err != nil {
 		return err
 	}
-	return goose.Up(db, ".")
+	_, err = provider.Up(context.Background())
+	return err
 }
