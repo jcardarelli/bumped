@@ -23,6 +23,7 @@ For Helm changes, install Helm locally and run:
 ```sh
 helm lint helm/bumped
 helm template bumped helm/bumped >/dev/null
+helm template bumped helm/bumped --set persistence.enabled=false,ingress.enabled=true,autoscaling.enabled=true >/dev/null
 ```
 
 ## Commits and pull requests
