@@ -5,17 +5,20 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 ## Project Architecture
 
 - **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).
-- **Routing**: Routes are defined in `NewRouter(database)` in `internal/server/router.go`, shared by `main()` and tests.
+- **Routing**: Routes are defined in `NewRouter(restaurantStore)` in `internal/server/router.go`, shared by `main()` and tests.
+- **Shared Data Layer**: `internal/store` owns the `Restaurant` model, the SQLite queries, row scanning, list-field encoding, and migration bootstrapping (`store.Open`). Both `internal/server` (HTTP) and `cmd/bumped-cli` consume it; schema- and query-level changes belong there once, never duplicated in a handler or command.
 - **Templates**: HTML templates are located in `internal/server/templates/` and embedded into the binary via `go:embed` (`templateFiles` in `internal/server/templates.go`), so the binary does not depend on the working directory.
 - **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
 
 ## Data Model & Schema
 
 ### `Restaurant` Struct
+The `Restaurant` struct lives in `internal/store` (`store.Restaurant`); its JSON tags feed both API responses and `bumped-cli --json` output.
+
 All `Restaurant` fields are persisted to SQLite:
 - **Scalar fields**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`, `hours`.
 - **List fields** (`staff`, `photos`, `menus`): stored as JSON-encoded `TEXT` columns and decoded in `scanRestaurant`.
-- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update the column list, scanner, INSERT, and UPDATE in `internal/store/store.go` — that is now the single place both the API and CLI read from. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
 
 ### SQLite Schema
 Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
