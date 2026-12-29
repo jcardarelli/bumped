@@ -44,6 +44,10 @@ type restaurantFields struct {
 	State   *string
 	Website *string
 	Info    *string
+	Hours   *string
+	Staff   []string
+	Photos  []string
+	Menus   []string
 }
 
 type jsonRestaurantFields struct {
@@ -54,13 +58,17 @@ type jsonRestaurantFields struct {
 	State   *string         `json:"state"`
 	Website *string         `json:"website"`
 	Info    *string         `json:"info"`
+	Hours   *string         `json:"hours"`
+	Staff   []string        `json:"staff"`
+	Photos  []string        `json:"photos"`
+	Menus   []string        `json:"menus"`
 }
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-const restaurantColumns = "id, name, stars, address, chef, state, website, info"
+const restaurantColumns = "id, name, stars, address, chef, state, website, info, hours, staff, photos, menus"
 
 func main() {
 	dbPath := os.Getenv("DB")
@@ -106,7 +114,11 @@ func openDatabase(path string) (*sql.DB, error) {
 			chef TEXT NOT NULL,
 			state TEXT NOT NULL,
 			website TEXT NOT NULL,
-			info TEXT NOT NULL
+			info TEXT NOT NULL,
+			hours TEXT,
+			staff TEXT,
+			photos TEXT,
+			menus TEXT
 		);
 	`)
 	if err != nil {
@@ -160,6 +172,10 @@ func parseRestaurantFields(c *gin.Context) (restaurantFields, error) {
 			State:   firstPostForm(c, "state", "updateState"),
 			Website: firstPostForm(c, "website", "updateWebsite"),
 			Info:    firstPostForm(c, "info", "updateInfo"),
+			Hours:   firstPostForm(c, "hours", "updateHours"),
+			Staff:   c.PostFormArray("staff"),
+			Photos:  c.PostFormArray("photos"),
+			Menus:   c.PostFormArray("menus"),
 		}, nil
 	}
 
@@ -190,6 +206,10 @@ func parseRestaurantFields(c *gin.Context) (restaurantFields, error) {
 		State:   payload.State,
 		Website: payload.Website,
 		Info:    payload.Info,
+		Hours:   payload.Hours,
+		Staff:   payload.Staff,
+		Photos:  payload.Photos,
+		Menus:   payload.Menus,
 	}, nil
 }
 
@@ -209,8 +229,27 @@ func optionalValue(field *string) string {
 
 func scanRestaurant(scanner rowScanner) (Restaurant, error) {
 	var r Restaurant
-	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info)
-	return r, err
+	var staff, photos, menus string
+	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &r.Hours, &staff, &photos, &menus)
+	if err != nil {
+		return r, err
+	}
+	if staff != "" {
+		if err := json.Unmarshal([]byte(staff), &r.Staff); err != nil {
+			return r, err
+		}
+	}
+	if photos != "" {
+		if err := json.Unmarshal([]byte(photos), &r.Photos); err != nil {
+			return r, err
+		}
+	}
+	if menus != "" {
+		if err := json.Unmarshal([]byte(menus), &r.Menus); err != nil {
+			return r, err
+		}
+	}
+	return r, nil
 }
 
 func (h *restaurantHandler) getRestaurantsHTML(c *gin.Context) {
@@ -300,11 +339,16 @@ func (h *restaurantHandler) createRestaurant(c *gin.Context) {
 	state := optionalValue(fields.State)
 	website := optionalValue(fields.Website)
 	info := optionalValue(fields.Info)
+	hours := optionalValue(fields.Hours)
+
+	staffJSON, _ := json.Marshal(fields.Staff)
+	photosJSON, _ := json.Marshal(fields.Photos)
+	menusJSON, _ := json.Marshal(fields.Menus)
 
 	result, err := h.db.Exec(
-		`INSERT INTO restaurants (name, stars, address, chef, state, website, info)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		name, stars, address, chef, state, website, info,
+		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		name, stars, address, chef, state, website, info, hours, string(staffJSON), string(photosJSON), string(menusJSON),
 	)
 	if err != nil {
 		log.Println("Error inserting into database:", err)
@@ -328,6 +372,10 @@ func (h *restaurantHandler) createRestaurant(c *gin.Context) {
 		State:   state,
 		Website: website,
 		Info:    info,
+		Hours:   hours,
+		Staff:   fields.Staff,
+		Photos:  fields.Photos,
+		Menus:   fields.Menus,
 	})
 }
 
@@ -388,12 +436,28 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 	if fields.Info != nil {
 		updated.Info = strings.TrimSpace(*fields.Info)
 	}
+	if fields.Hours != nil {
+		updated.Hours = strings.TrimSpace(*fields.Hours)
+	}
+	if fields.Staff != nil {
+		updated.Staff = fields.Staff
+	}
+	if fields.Photos != nil {
+		updated.Photos = fields.Photos
+	}
+	if fields.Menus != nil {
+		updated.Menus = fields.Menus
+	}
+
+	staffJSON, _ := json.Marshal(updated.Staff)
+	photosJSON, _ := json.Marshal(updated.Photos)
+	menusJSON, _ := json.Marshal(updated.Menus)
 
 	_, err = h.db.Exec(
 		`UPDATE restaurants
-		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?
+		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?
 		 WHERE id = ?`,
-		updated.Name, updated.Stars, updated.Address, updated.Chef, updated.State, updated.Website, updated.Info, updated.ID,
+		updated.Name, updated.Stars, updated.Address, updated.Chef, updated.State, updated.Website, updated.Info, updated.Hours, string(staffJSON), string(photosJSON), string(menusJSON), updated.ID,
 	)
 	if err != nil {
 		log.Println("Error updating restaurant:", err)
