@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,17 +42,17 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
 
-	database, err := OpenDatabase(path)
+	restaurantStore, err := store.Open(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { database.Close() })
+	t.Cleanup(func() { restaurantStore.Close() })
 
 	// Reopening must not fail or re-apply already recorded migrations.
-	again, err := OpenDatabase(path)
+	again, err := store.Open(path)
 	require.NoError(t, err)
 	again.Close()
 
 	gin.SetMode(gin.TestMode)
-	router, err := NewRouter(database)
+	router, err := NewRouter(restaurantStore)
 	require.NoError(t, err)
 
 	writer := performRequest(router, http.MethodGet, "/api/v1/restaurant/1", "", nil, nil)
@@ -67,7 +68,7 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	writer = performRequest(router, http.MethodPatch, "/api/v1/restaurant/update/1", "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	requireStatus(t, writer, http.StatusOK)
 
-	restaurant, err := scanRestaurant(database.QueryRow("SELECT " + restaurantColumns + " FROM restaurants WHERE id = 1"))
+	restaurant, err := restaurantStore.Get(1)
 	require.NoError(t, err)
 	assert.Equal(t, "9am-5pm", restaurant.Hours)
 	assert.Equal(t, []string{"Alice", "Bob"}, restaurant.Staff)
@@ -99,17 +100,17 @@ func restaurantColumnNames(t *testing.T, database *sql.DB) map[string]bool {
 }
 
 func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
-	database, err := OpenDatabase(filepath.Join(t.TempDir(), "fresh.db"))
+	restaurantStore, err := store.Open(filepath.Join(t.TempDir(), "fresh.db"))
 	require.NoError(t, err)
-	t.Cleanup(func() { database.Close() })
+	t.Cleanup(func() { restaurantStore.Close() })
 
-	columns := restaurantColumnNames(t, database)
+	columns := restaurantColumnNames(t, restaurantStore.DB())
 	for _, column := range []string{"id", "name", "stars", "address", "chef", "state", "website", "info", "hours", "staff", "photos", "menus"} {
 		assert.True(t, columns[column], "missing column %s", column)
 	}
 
 	var versions int
-	require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM goose_db_version WHERE is_applied = 1 AND version_id > 0").Scan(&versions))
+	require.NoError(t, restaurantStore.DB().QueryRow("SELECT COUNT(*) FROM goose_db_version WHERE is_applied = 1 AND version_id > 0").Scan(&versions))
 	assert.Equal(t, expectedMigrationCount(t), versions)
 }
 
@@ -167,17 +168,17 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, existing.Close())
 
-	database, err := OpenDatabase(path)
+	restaurantStore, err := store.Open(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { database.Close() })
+	t.Cleanup(func() { restaurantStore.Close() })
 
-	restaurant, err := scanRestaurant(database.QueryRow("SELECT " + restaurantColumns + " FROM restaurants WHERE id = 1"))
+	restaurant, err := restaurantStore.Get(1)
 	require.NoError(t, err)
 	assert.Equal(t, "Current Place", restaurant.Name)
 	assert.Equal(t, "10-6", restaurant.Hours)
 	assert.Equal(t, []string{"Ada"}, restaurant.Staff)
 
-	restaurant, err = scanRestaurant(database.QueryRow("SELECT " + restaurantColumns + " FROM restaurants WHERE id = 2"))
+	restaurant, err = restaurantStore.Get(2)
 	require.NoError(t, err)
 	assert.Equal(t, "Null Place", restaurant.Name)
 	assert.Equal(t, "", restaurant.Hours)
@@ -187,7 +188,7 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 
 	for _, column := range []string{"hours", "staff", "photos", "menus"} {
 		var nulls int
-		require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM restaurants WHERE "+column+" IS NULL").Scan(&nulls))
+		require.NoError(t, restaurantStore.DB().QueryRow("SELECT COUNT(*) FROM restaurants WHERE "+column+" IS NULL").Scan(&nulls))
 		assert.Zero(t, nulls, "column %s still has NULLs", column)
 	}
 }
@@ -201,16 +202,16 @@ func TestRollbackDoesNotDropLegacyRestaurants(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
 
-	database, err := OpenDatabase(path)
+	restaurantStore, err := store.Open(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { database.Close() })
+	t.Cleanup(func() { restaurantStore.Close() })
 
-	provider, err := goose.NewProvider(goose.DialectSQLite3, database, os.DirFS(migrationsDir))
+	provider, err := goose.NewProvider(goose.DialectSQLite3, restaurantStore.DB(), os.DirFS(migrationsDir))
 	require.NoError(t, err)
 	_, err = provider.DownTo(context.Background(), 0)
 	require.NoError(t, err)
 
 	var count int
-	require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM restaurants WHERE name = 'Old Place'").Scan(&count))
+	require.NoError(t, restaurantStore.DB().QueryRow("SELECT COUNT(*) FROM restaurants WHERE name = 'Old Place'").Scan(&count))
 	assert.Equal(t, 1, count)
 }

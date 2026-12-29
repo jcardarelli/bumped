@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,25 +12,26 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func newTestRouter(t *testing.T) (*gin.Engine, *sql.DB) {
+func newTestRouter(t *testing.T) (*gin.Engine, *store.Store) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	database, err := OpenDatabase(filepath.Join(t.TempDir(), "test.db"))
+	restaurantStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	t.Cleanup(func() { database.Close() })
+	t.Cleanup(func() { restaurantStore.Close() })
 
-	router, err := NewRouter(database)
+	router, err := NewRouter(restaurantStore)
 	if err != nil {
 		t.Fatalf("new router: %v", err)
 	}
-	return router, database
+	return router, restaurantStore
 }
 
 func requireStatus(t *testing.T, writer *httptest.ResponseRecorder, want int) {
@@ -54,7 +54,7 @@ func performRequest(router http.Handler, method, target, contentType string, bod
 	return writer
 }
 
-func createTestRestaurant(t *testing.T, router http.Handler) Restaurant {
+func createTestRestaurant(t *testing.T, router http.Handler) store.Restaurant {
 	t.Helper()
 	form := url.Values{
 		"name":    {"Alinea"},
@@ -68,7 +68,7 @@ func createTestRestaurant(t *testing.T, router http.Handler) Restaurant {
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	requireStatus(t, writer, http.StatusCreated)
 
-	var created Restaurant
+	var created store.Restaurant
 	if err := json.Unmarshal(writer.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode created restaurant: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestRestaurantCRUD(t *testing.T) {
 	writer = performRequest(router, http.MethodPatch, fmt.Sprintf("/api/v1/restaurant/update/%d", created.ID), "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	requireStatus(t, writer, http.StatusOK)
 
-	var updated Restaurant
+	var updated store.Restaurant
 	if err := json.Unmarshal(writer.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("decode updated restaurant: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestCreateJSON(t *testing.T) {
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
 	requireStatus(t, writer, http.StatusCreated)
 
-	var created Restaurant
+	var created store.Restaurant
 	if err := json.Unmarshal(writer.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode created restaurant: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestMissingListFieldsAreStoredAsEmptyStrings(t *testing.T) {
 
 	for _, id := range []int{1, 2} {
 		var hours, staff, photos, menus string
-		err := database.QueryRow("SELECT hours, staff, photos, menus FROM restaurants WHERE id = ?", id).Scan(&hours, &staff, &photos, &menus)
+		err := database.DB().QueryRow("SELECT hours, staff, photos, menus FROM restaurants WHERE id = ?", id).Scan(&hours, &staff, &photos, &menus)
 		require.NoError(t, err)
 		assert.Equal(t, "", hours, "hours for id %d", id)
 		assert.Equal(t, "", staff, "staff for id %d", id)
@@ -229,7 +229,7 @@ func TestUpdateWithoutListFieldsPreservesStoredLists(t *testing.T) {
 	requireStatus(t, writer, http.StatusOK)
 
 	var staff, photos, menus string
-	err := database.QueryRow("SELECT staff, photos, menus FROM restaurants WHERE id = 1").Scan(&staff, &photos, &menus)
+	err := database.DB().QueryRow("SELECT staff, photos, menus FROM restaurants WHERE id = 1").Scan(&staff, &photos, &menus)
 	require.NoError(t, err)
 	assert.JSONEq(t, `["Alice"]`, staff)
 	assert.JSONEq(t, `["a.jpg"]`, photos)
@@ -253,7 +253,7 @@ func TestExplicitEmptyListClearsStoredList(t *testing.T) {
 	requireStatus(t, writer, http.StatusOK)
 
 	var staff string
-	require.NoError(t, database.QueryRow("SELECT staff FROM restaurants WHERE id = 1").Scan(&staff))
+	require.NoError(t, database.DB().QueryRow("SELECT staff FROM restaurants WHERE id = 1").Scan(&staff))
 	assert.Equal(t, "", staff)
 }
 
