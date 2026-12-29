@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jcardarelli/fancy-api/migrations"
 
 	// Register the pure-Go SQLite driver.
 	_ "modernc.org/sqlite"
@@ -105,23 +106,7 @@ func openDatabase(path string) (*sql.DB, error) {
 		return nil, err
 	}
 
-	_, err = database.Exec(`
-		CREATE TABLE IF NOT EXISTS restaurants (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			name TEXT NOT NULL,
-			stars INTEGER NOT NULL,
-			address TEXT NOT NULL,
-			chef TEXT NOT NULL,
-			state TEXT NOT NULL,
-			website TEXT NOT NULL,
-			info TEXT NOT NULL,
-			hours TEXT,
-			staff TEXT,
-			photos TEXT,
-			menus TEXT
-		);
-	`)
-	if err != nil {
+	if err := migrations.Up(database); err != nil {
 		database.Close()
 		return nil, err
 	}
@@ -229,23 +214,24 @@ func optionalValue(field *string) string {
 
 func scanRestaurant(scanner rowScanner) (Restaurant, error) {
 	var r Restaurant
-	var staff, photos, menus string
-	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &r.Hours, &staff, &photos, &menus)
+	var hours, staff, photos, menus sql.NullString
+	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &hours, &staff, &photos, &menus)
 	if err != nil {
 		return r, err
 	}
-	if staff != "" {
-		if err := json.Unmarshal([]byte(staff), &r.Staff); err != nil {
+	r.Hours = hours.String
+	if staff.String != "" {
+		if err := json.Unmarshal([]byte(staff.String), &r.Staff); err != nil {
 			return r, err
 		}
 	}
-	if photos != "" {
-		if err := json.Unmarshal([]byte(photos), &r.Photos); err != nil {
+	if photos.String != "" {
+		if err := json.Unmarshal([]byte(photos.String), &r.Photos); err != nil {
 			return r, err
 		}
 	}
-	if menus != "" {
-		if err := json.Unmarshal([]byte(menus), &r.Menus); err != nil {
+	if menus.String != "" {
+		if err := json.Unmarshal([]byte(menus.String), &r.Menus); err != nil {
 			return r, err
 		}
 	}

@@ -7,7 +7,7 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 - **Main Entry Point**: `main.go` contains the server initialization, database schema creation, and routing.
 - **Routing**: Routes are defined in `newRouter(database)` in `router.go`, shared by `main()` and tests.
 - **Templates**: HTML templates are located in `templates/` and embedded into the binary via `go:embed` (`templateFiles` in `main.go`), so the binary does not depend on the working directory.
-- **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable.
+- **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
 
 ## Data Model & Schema
 
@@ -15,10 +15,10 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 The `Restaurant` struct in `main.go` contains more fields than the current SQLite schema.
 - **Fields in DB**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`.
 - **Fields NOT in DB**: `hours`, `staff`, `photos`, `menus`.
-- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also update the `CREATE TABLE` statement in `main.go` and any relevant SQL queries.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries.
 
 ### SQLite Schema
-The `restaurants` table is created on startup if it does not exist.
+Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`.
 ```sql
 CREATE TABLE IF NOT EXISTS restaurants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
