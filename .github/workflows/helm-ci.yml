@@ -3,14 +3,8 @@ name: Helm CI
 on:
   push:
     branches: ["main"]
-    paths:
-      - "helm/**"
-      - ".github/workflows/helm-ci.yml"
   pull_request:
     branches: ["main"]
-    paths:
-      - "helm/**"
-      - ".github/workflows/helm-ci.yml"
 
 permissions:
   contents: read
