@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 ## API Conventions
 
+**OpenAPI**: every route and contract must stay documented in `openapi.yaml` at the repository root. `go test ./...` verifies router/spec synchronization (`TestOpenAPISpecMatchesRoutes` in `internal/server/openapi_test.go`), and the OpenAPI CI workflow lints the document with Spectral.
+
 ### Input Methods
 **IMPORTANT**: Mutation endpoints accept **Form Data** and **JSON**. Form handling supports both plain names (`name`, `stars`, ...) and legacy `update*` prefixes; JSON uses the plain field names.
 
