@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 ## Conventions & Best Practices
 
+- **Commits**: Make one commit per fix (or logical change); do not bundle unrelated fixes into a single commit.
 - **Dependencies**: Managed with `go.mod` and `go.sum` only — the repository does **not** use a `vendor/` directory. Run `go mod tidy` after changing dependencies and use `-mod=readonly` for reproducible builds.
 - **Database Placeholders**: Use `?` for SQLite parameter placeholders in SQL queries.
 - **Error Handling**: 
