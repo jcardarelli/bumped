@@ -1,6 +1,6 @@
 # Contributing to Bumped
 
-Thanks for contributing! Detailed architecture and API conventions live in [`AGENTS.md`](AGENTS.md); this guide covers the contribution workflow.
+Thanks for contributing! Detailed architecture and API conventions live in [`AGENTS.md`](../AGENTS.md); this guide covers the contribution workflow.
 
 ## Local setup
 
@@ -25,7 +25,7 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 Unlike normal builds and tests, `go test -race` requires CGO and a C compiler. If your local environment does not have one (for example, a default Windows setup), run `go test ./...` locally and rely on Go CI for race-enabled tests.
 
-The server listens on `0.0.0.0:8083` and exposes `/ping` for health checks. See [`README.md`](README.md) for Windows run commands, build instructions, and container usage.
+The server listens on `0.0.0.0:8083` and exposes `/ping` for health checks. See [`README.md`](../README.md) for Windows run commands, build instructions, and container usage.
 
 For Helm changes, install Helm locally and run:
 

@@ -56,4 +56,4 @@ Container build settings live in `.ko.yaml`.
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing, and pull request guidelines. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for local setup, testing, and pull request guidelines. Report security vulnerabilities privately as described in [.github/SECURITY.md](.github/SECURITY.md).
