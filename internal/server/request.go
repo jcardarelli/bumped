@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/gin-gonic/gin"
 )
 
 type restaurantFields struct {
@@ -54,36 +52,41 @@ func validateStars(raw string) (int, error) {
 	return stars, nil
 }
 
-func firstPostForm(c *gin.Context, keys ...string) *string {
+func firstPostForm(r *http.Request, keys ...string) *string {
 	for _, key := range keys {
-		if value, ok := c.GetPostForm(key); ok {
+		if values, ok := r.PostForm[key]; ok && len(values) > 0 {
+			value := values[0]
 			return &value
 		}
 	}
 	return nil
 }
 
-func parseRestaurantFields(c *gin.Context) (restaurantFields, error) {
-	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+func parseRestaurantFields(w http.ResponseWriter, r *http.Request) (restaurantFields, error) {
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
 	if !strings.HasPrefix(contentType, "application/json") {
+		// Form parse errors are tolerated, as they were under Gin: an
+		// unparseable body simply leaves fields unset, and the
+		// required-field checks in the handlers return the 400.
+		_ = r.ParseForm()
 		return restaurantFields{
-			Name:    firstPostForm(c, "name", "updateName"),
-			Stars:   firstPostForm(c, "stars", "updateStars"),
-			Address: firstPostForm(c, "address", "updateAddress"),
-			Chef:    firstPostForm(c, "chef", "updateChef"),
-			State:   firstPostForm(c, "state", "updateState"),
-			Website: firstPostForm(c, "website", "updateWebsite"),
-			Info:    firstPostForm(c, "info", "updateInfo"),
-			Hours:   firstPostForm(c, "hours", "updateHours"),
-			Staff:   c.PostFormArray("staff"),
-			Photos:  c.PostFormArray("photos"),
-			Menus:   c.PostFormArray("menus"),
+			Name:    firstPostForm(r, "name", "updateName"),
+			Stars:   firstPostForm(r, "stars", "updateStars"),
+			Address: firstPostForm(r, "address", "updateAddress"),
+			Chef:    firstPostForm(r, "chef", "updateChef"),
+			State:   firstPostForm(r, "state", "updateState"),
+			Website: firstPostForm(r, "website", "updateWebsite"),
+			Info:    firstPostForm(r, "info", "updateInfo"),
+			Hours:   firstPostForm(r, "hours", "updateHours"),
+			Staff:   r.PostForm["staff"],
+			Photos:  r.PostForm["photos"],
+			Menus:   r.PostForm["menus"],
 		}, nil
 	}
 
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var payload jsonRestaurantFields
-	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		return restaurantFields{}, errors.New("invalid JSON body")
 	}
 

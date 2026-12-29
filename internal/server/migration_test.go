@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +50,6 @@ func TestOpenDatabaseMigratesLegacySchema(t *testing.T) {
 	require.NoError(t, err)
 	again.Close()
 
-	gin.SetMode(gin.TestMode)
 	router, err := NewRouter(restaurantStore)
 	require.NoError(t, err)
 

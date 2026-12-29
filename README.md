@@ -5,11 +5,11 @@ log every visit with your own score, notes, and what you ordered, and find a
 place to eat. Details like Michelin stars, chefs, menus, and hours are optional
 reference fields: fill in what you know, leave the rest empty.
 
-Built with Go + Gin on top of SQLite (pure Go, no CGO), with no accounts and no
+Built with Go (standard-library `net/http`) on top of SQLite (pure Go, no CGO), with no accounts and no
 external services — just a single binary and one database file you own.
 
 ## Stack
-* Gin Web Framework for routing
+* Standard-library `net/http` (`http.ServeMux`) for routing
 * SQLite via `modernc.org/sqlite` (pure Go, CGO not required)
 
 ## Local Development (Go)
@@ -38,7 +38,7 @@ The server listens on `http://localhost:8083` (`/` redirects to the restaurant l
 go build -o bumped ./cmd/bumped
 DB=/tmp/bumped.db ./bumped
 ```
-HTML templates are embedded in the binary (`go:embed`), so it can be run from any directory. Set `GIN_MODE=release` to disable Gin's debug output.
+HTML templates are embedded in the binary (`go:embed`), so it can be run from any directory.
 
 ### Test
 ```sh
@@ -63,7 +63,7 @@ The database comes from `--db`, falling back to the `DB` environment variable; p
 Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```sh
 IMAGE=$(ko build --local --base-import-paths ./cmd/bumped)
-docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/restaurants.db --rm "$IMAGE"
+docker run -p 8083:8083 -v bumped-data:/data -e DB=/data/restaurants.db --rm "$IMAGE"
 ```
 Container build settings live in `.ko.yaml`.
 
