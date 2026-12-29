@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,24 +12,36 @@ import (
 	"github.com/jcardarelli/bumped/internal/store"
 )
 
-// runCLI executes the CLI in-process and returns its stdout along with the
-// error (if any) from the command chain.
-func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
+// failingReader always fails with a non-EOF error, simulating a broken stdin.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("stdin exploded") }
+
+// runCLIStreams executes the CLI in-process and returns stdout, stderr, and
+// any error from the command chain.
+func runCLIStreams(t *testing.T, stdin io.Reader, args ...string) (string, string, error) {
 	t.Helper()
 	opts := &rootOptions{}
 	root := newRootCmd(opts)
 
-	var out bytes.Buffer
-	root.SetOut(&out)
-	root.SetErr(&out)
-	root.SetIn(strings.NewReader(stdin))
+	var outBuf, errBuf bytes.Buffer
+	root.SetOut(&outBuf)
+	root.SetErr(&errBuf)
+	root.SetIn(stdin)
 	root.SetArgs(args)
 
 	err := root.Execute()
 	if opts.store != nil {
 		_ = opts.store.Close()
 	}
-	return out.String(), err
+	return outBuf.String(), errBuf.String(), err
+}
+
+// runCLI executes the CLI in-process and returns its stdout along with the
+// error (if any) from the command chain.
+func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
+	stdout, _, err := runCLIStreams(t, strings.NewReader(stdin), args...)
+	return stdout, err
 }
 
 func sampleRestaurant() store.Restaurant {
@@ -249,6 +263,23 @@ func TestCLIValidationErrors(t *testing.T) {
 				t.Fatalf("error %q does not contain %q", err.Error(), tc.want)
 			}
 		})
+	}
+}
+
+func TestCLIDeleteSurfacesStdinErrors(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cli.db")
+	if _, err := runCLI(t, "", "--db", dbPath, "create", "--name", "X", "--address", "a", "--chef", "c"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, _, err := runCLIStreams(t, failingReader{}, "--db", dbPath, "delete", "1")
+	if err == nil || !strings.Contains(err.Error(), "reading confirmation") {
+		t.Fatalf("expected reading confirmation error, got %v", err)
+	}
+
+	stdout, err := runCLI(t, "", "--db", dbPath, "list")
+	if err != nil || !strings.Contains(stdout, "X") {
+		t.Fatalf("restaurant should survive a failed confirmation:\n%s\n%v", stdout, err)
 	}
 }
 

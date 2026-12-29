@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/jcardarelli/bumped/internal/store"
@@ -38,7 +39,12 @@ func newDeleteCmd(opts *rootOptions) *cobra.Command {
 
 				fmt.Fprintf(out, "Delete restaurant #%d (%s)? [y/N] ", id, restaurant.Name)
 				reader := bufio.NewReader(cmd.InOrStdin())
-				answer, _ := reader.ReadString('\n')
+				answer, readErr := reader.ReadString('\n')
+				// EOF or a missing trailing newline still yields a usable answer;
+				// any other input failure must not be mistaken for an answer.
+				if readErr != nil && !errors.Is(readErr, io.EOF) {
+					return fmt.Errorf("reading confirmation: %w", readErr)
+				}
 				switch strings.ToLower(strings.TrimSpace(answer)) {
 				case "y", "yes":
 				default:
