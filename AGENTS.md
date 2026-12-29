@@ -1,6 +1,6 @@
 # Bumped
 
-Go 1.25 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
+Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
 
 ## Project Architecture
 
