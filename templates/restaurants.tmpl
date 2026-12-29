@@ -1,28 +1,49 @@
+{{define "restaurantRow"}}
+<tr>
+	<td><input type="text" name="updateName" value="{{.Name}}" aria-label="Name"></td>
+	<td><input type="number" name="updateStars" min="0" max="3" value="{{.Stars}}" aria-label="Stars"></td>
+	<td><input type="text" name="updateChef" value="{{.Chef}}" aria-label="Chef"></td>
+	<td><input type="text" name="updateAddress" value="{{.Address}}" aria-label="Address"></td>
+	<td>
+		<a href="/api/v1/restaurant/{{.ID}}">View</a>
+		<button type="button" hx-patch="/api/v1/restaurant/update/{{.ID}}" hx-include="closest tr" hx-target="closest tr" hx-swap="outerHTML">Update</button>
+		<button type="button" hx-delete="/api/v1/restaurant/delete/{{.ID}}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete this restaurant?">Delete</button>
+	</td>
+</tr>
+{{end}}
+
 {{define "templates/restaurants.tmpl"}}
-<form>
-<table>
-	<thead>
-		<tr>
-			<th scope="col">Name</th>
-			<th scope="col">Stars</th>
-			<th scope="col">Chef</th>
-			<th scope="col">Address</th>
-			<th scope="col">Delete</th>
-			<th scope="col">Update</th>
-		</tr>
-	</thead>
-	<tbody id="restaurants-table" hx-target="closest tr" class="included-data">
-		{{range .restaurants}}
-			<tr restaurantID="{{.ID}}">
-				<td contenteditable="true"><a hx-get="http://localhost:8083/api/v1/restaurant/{{.ID}}" hx-trigger="click" hx-target="#restaurant-list" hx-push-url="true">{{.Name}}</a></td>
-				<td contenteditable="true">{{.Stars}}</td>
-				<td contenteditable="true"><a href="#">{{.Chef}}</a></td>
-				<td contenteditable="true">{{.Address}}</td>
-				<td><button role="button" class="outline" hx-delete="http://localhost:8083/api/v1/restaurant/delete/{{.ID}}" hx-trigger="click">Delete</button></td>
-				<td><button role="button" class="outline" hx-patch="http://localhost:8083/api/v1/restaurant/update/{{.ID}}" hx-trigger="click" hx-include=".included-data">Update</button></td>
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{.title}}</title>
+	<script src="https://unpkg.com/htmx.org@1.9.12" integrity="sha384-ujb1lZYygJmzgSwoxRggbCHcjc0rB2XoQrxeTUQyRjrOnlKoYta87iKBWq3EsdM2" crossorigin="anonymous"></script>
+	<style>
+		body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; }
+		table { border-collapse: collapse; width: 100%; }
+		th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; }
+		input { box-sizing: border-box; max-width: 100%; width: 100%; }
+		button { cursor: pointer; margin: 0.15rem; }
+	</style>
+</head>
+<body>
+	<h1>{{.title}}</h1>
+	<table>
+		<thead>
+			<tr>
+				<th scope="col">Name</th>
+				<th scope="col">Stars</th>
+				<th scope="col">Chef</th>
+				<th scope="col">Address</th>
+				<th scope="col">Actions</th>
 			</tr>
-		{{end}}
-	</tbody>
-</table>
-</form>
+		</thead>
+		<tbody>
+			{{range .restaurants}}{{template "restaurantRow" .}}{{end}}
+		</tbody>
+	</table>
+</body>
+</html>
 {{end}}

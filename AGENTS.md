@@ -1,0 +1,63 @@
+# Bumped
+
+Go 1.25 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
+
+## Project Architecture
+
+- **Main Entry Point**: `main.go` contains the server initialization, database schema creation, and routing.
+- **Routing**: Routes are defined in `newRouter(database)` in `router.go`, shared by `main()` and tests.
+- **Templates**: HTML templates are located in `templates/` and embedded into the binary via `go:embed` (`templateFiles` in `main.go`), so the binary does not depend on the working directory.
+- **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable.
+
+## Data Model & Schema
+
+### `Restaurant` Struct
+The `Restaurant` struct in `main.go` contains more fields than the current SQLite schema.
+- **Fields in DB**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`.
+- **Fields NOT in DB**: `hours`, `staff`, `photos`, `menus`.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also update the `CREATE TABLE` statement in `main.go` and any relevant SQL queries.
+
+### SQLite Schema
+The `restaurants` table is created on startup if it does not exist.
+```sql
+CREATE TABLE IF NOT EXISTS restaurants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    stars INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    chef TEXT NOT NULL,
+    state TEXT NOT NULL,
+    website TEXT NOT NULL,
+    info TEXT NOT NULL
+);
+```
+
+## API Conventions
+
+### Input Methods
+**IMPORTANT**: Mutation endpoints accept **Form Data** and **JSON**. Form handling supports both plain names (`name`, `stars`, ...) and legacy `update*` prefixes; JSON uses the plain field names.
+
+- **POST `/api/v1/restaurant/create`**: Accepts form fields or JSON: `name`, `stars` (integer 0–3), `address`, `chef` (required), plus optional `state`, `website`, `info`. Returns `201` with the created `Restaurant` JSON.
+- **PATCH `/api/v1/restaurant/update/:id`**: Performs a partial update using the URL `:id` parameter (`updateId` is ignored). Accepts the same fields as create or legacy `update*` form fields (`updateName`, etc.). Returns `200` with the full updated `Restaurant` JSON, or a table-row HTML fragment when `HX-Request: true`.
+- **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `templates/deleted.tmpl` otherwise.
+
+### Output Methods
+- **GET `/api/v1/restaurants` and `/api/v1/restaurant/:id`** return HTML pages; `/` redirects to the list and `/ping` returns `"pong"` for health checks.
+- **POST create** returns JSON. **PATCH update** returns JSON, or a `<tr>` fragment when `HX-Request: true`. **DELETE** returns a small HTML snippet (or empty `200` for htmx).
+
+## Development Commands
+
+- **Format**: `gofmt -w <files>`
+- **Test**: `go test ./...`
+- **Vet**: `go vet ./...`
+- **Build**: `go build -o bumped .`
+- **Run**: `DB=/tmp/bumped.db go run .` (templates are embedded, so working directory is flexible)
+
+## Conventions & Best Practices
+
+- **Dependencies**: Managed with `go.mod` and `go.sum` only — the repository does **not** use a `vendor/` directory. Run `go mod tidy` after changing dependencies and use `-mod=readonly` for reproducible builds.
+- **Database Placeholders**: Use `?` for SQLite parameter placeholders in SQL queries.
+- **Error Handling**: 
+    - Use `log.Println` for request-level errors to avoid crashing the server.
+    - Avoid `log.Fatal` or `panic` inside HTTP handlers unless you intend to shut down the entire application.
+- **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Docker image defaults to `DB=/data/restaurants.db`.

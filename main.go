@@ -2,17 +2,24 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
+	"embed"
+	"encoding/json"
+	"errors"
+	"html/template"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	// Importing a package with an underscore allows us to create the package
-	// level variables and also execute the init function
-	_ "github.com/mattn/go-sqlite3"
+	// Register the pure-Go SQLite driver.
+	_ "modernc.org/sqlite"
 )
+
+//go:embed templates/*.tmpl
+var templateFiles embed.FS
 
 type Restaurant struct {
 	ID      int      `json:"id"`
@@ -29,28 +36,68 @@ type Restaurant struct {
 	Menus   []string `json:"menus"`
 }
 
-var db *sql.DB
+type restaurantFields struct {
+	Name    *string
+	Stars   *string
+	Address *string
+	Chef    *string
+	State   *string
+	Website *string
+	Info    *string
+}
+
+type jsonRestaurantFields struct {
+	Name    *string         `json:"name"`
+	Stars   json.RawMessage `json:"stars"`
+	Address *string         `json:"address"`
+	Chef    *string         `json:"chef"`
+	State   *string         `json:"state"`
+	Website *string         `json:"website"`
+	Info    *string         `json:"info"`
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+const restaurantColumns = "id, name, stars, address, chef, state, website, info"
 
 func main() {
-	var err error
-	// Fail if the DB env var is not set
-	dbEnvVarValue, dbEnvVarPresent := os.LookupEnv("DB")
-	if !dbEnvVarPresent {
-		log.Fatalln("env var DB must be set")
+	dbPath := os.Getenv("DB")
+	if dbPath == "" {
+		log.Fatalln("env var DB must be set and non-empty")
 	}
-	// Fail if the DB env var value is set to an empty string
-	if dbEnvVarValue == "" {
-		log.Fatalln("env var DB must not be empty")
-	}
-	// Fail if the DB env var doesn't resolve to an actual file?
-	db, err = sql.Open("sqlite3", os.Getenv("DB"))
-	if err != nil {
-		log.Fatal("Error opening database:", err)
-	}
-	defer db.Close()
 
-	// Create restaurants table if not exists
-	_, err = db.Exec(`
+	database, err := openDatabase(dbPath)
+	if err != nil {
+		log.Fatal("Error initializing database:", err)
+	}
+	defer database.Close()
+
+	router, err := newRouter(database)
+	if err != nil {
+		log.Fatal("Error setting up router:", err)
+	}
+
+	if err := router.Run("0.0.0.0:8083"); err != nil {
+		log.Fatal("Error starting Gin server:", err)
+	}
+}
+
+func openDatabase(path string) (*sql.DB, error) {
+	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite serializes writes; limiting connections avoids avoidable lock contention.
+	database.SetMaxOpenConns(1)
+
+	if err := database.Ping(); err != nil {
+		database.Close()
+		return nil, err
+	}
+
+	_, err = database.Exec(`
 		CREATE TABLE IF NOT EXISTS restaurants (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT NOT NULL,
@@ -63,37 +110,111 @@ func main() {
 		);
 	`)
 	if err != nil {
-		log.Fatal("Error creating table:", err)
+		database.Close()
+		return nil, err
 	}
-
-	// Load gin and HTML template support
-	router := gin.Default()
-	router.LoadHTMLGlob("templates/*.tmpl")
-
-	// Route to get all restaurants
-	router.GET("/api/v1/restaurants", GetRestaurantsHTML)
-
-	// Route to get a single restaurant page by ID
-	router.GET("/api/v1/restaurant/:id", GetRestaurantByIdHTML)
-
-	// Route to create a new restaurant
-	router.POST("/api/v1/restaurant/create", CreateRestaurantJSON)
-
-	// Route to update a restaurant by ID
-	router.PATCH("/api/v1/restaurant/update/:id", UpdateRestaurant)
-
-	// Route to delete a restaurant by ID
-	router.DELETE("/api/v1/restaurant/delete/:id", DeleteRestaurant)
-
-	// Run the Gin server and check for errors
-	if err := router.Run("0.0.0.0:8083"); err != nil {
-		log.Fatal("Error starting Gin server:", err)
-	}
+	return database, nil
 }
 
-// GetRestaurantsHTML returns a list of all restaurants
-func GetRestaurantsHTML(c *gin.Context) {
-	rows, err := db.Query("SELECT id, name, stars, address, chef FROM restaurants")
+type restaurantHandler struct {
+	db *sql.DB
+}
+
+func parseTemplateFS() (*template.Template, error) {
+	return template.ParseFS(templateFiles, "templates/*.tmpl")
+}
+
+func parseID(raw string) (int, error) {
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		return 0, errors.New("id must be a positive integer")
+	}
+	return id, nil
+}
+
+func validateStars(raw string) (int, error) {
+	stars, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || stars < 0 || stars > 3 {
+		return 0, errors.New("stars must be an integer between 0 and 3")
+	}
+	return stars, nil
+}
+
+func firstPostForm(c *gin.Context, keys ...string) *string {
+	for _, key := range keys {
+		if value, ok := c.GetPostForm(key); ok {
+			return &value
+		}
+	}
+	return nil
+}
+
+func parseRestaurantFields(c *gin.Context) (restaurantFields, error) {
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+	if !strings.HasPrefix(contentType, "application/json") {
+		return restaurantFields{
+			Name:    firstPostForm(c, "name", "updateName"),
+			Stars:   firstPostForm(c, "stars", "updateStars"),
+			Address: firstPostForm(c, "address", "updateAddress"),
+			Chef:    firstPostForm(c, "chef", "updateChef"),
+			State:   firstPostForm(c, "state", "updateState"),
+			Website: firstPostForm(c, "website", "updateWebsite"),
+			Info:    firstPostForm(c, "info", "updateInfo"),
+		}, nil
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var payload jsonRestaurantFields
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		return restaurantFields{}, errors.New("invalid JSON body")
+	}
+
+	var stars *string
+	if len(payload.Stars) > 0 && string(payload.Stars) != "null" {
+		var value string
+		if payload.Stars[0] == '"' {
+			if err := json.Unmarshal(payload.Stars, &value); err != nil {
+				return restaurantFields{}, errors.New("stars must be a number or numeric string")
+			}
+		} else {
+			value = string(payload.Stars)
+		}
+		stars = &value
+	}
+
+	return restaurantFields{
+		Name:    payload.Name,
+		Stars:   stars,
+		Address: payload.Address,
+		Chef:    payload.Chef,
+		State:   payload.State,
+		Website: payload.Website,
+		Info:    payload.Info,
+	}, nil
+}
+
+func requiredValue(field *string, name string) (string, error) {
+	if field == nil || strings.TrimSpace(*field) == "" {
+		return "", errors.New(name + " is required")
+	}
+	return strings.TrimSpace(*field), nil
+}
+
+func optionalValue(field *string) string {
+	if field == nil {
+		return ""
+	}
+	return strings.TrimSpace(*field)
+}
+
+func scanRestaurant(scanner rowScanner) (Restaurant, error) {
+	var r Restaurant
+	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info)
+	return r, err
+}
+
+func (h *restaurantHandler) getRestaurantsHTML(c *gin.Context) {
+	rows, err := h.db.Query("SELECT " + restaurantColumns + " FROM restaurants ORDER BY id")
 	if err != nil {
 		log.Println("Error retrieving restaurants:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
@@ -101,16 +222,9 @@ func GetRestaurantsHTML(c *gin.Context) {
 	}
 	defer rows.Close()
 
-	var restaurants []Restaurant
+	restaurants := make([]Restaurant, 0)
 	for rows.Next() {
-		var restaurant Restaurant
-		err := rows.Scan(
-			&restaurant.ID,
-			&restaurant.Name,
-			&restaurant.Stars,
-			&restaurant.Address,
-			&restaurant.Chef,
-		)
+		restaurant, err := scanRestaurant(rows)
 		if err != nil {
 			log.Println("Error scanning row:", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
@@ -118,133 +232,168 @@ func GetRestaurantsHTML(c *gin.Context) {
 		}
 		restaurants = append(restaurants, restaurant)
 	}
+	if err := rows.Err(); err != nil {
+		log.Println("Error iterating restaurants:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		return
+	}
 
-	// Render HTML using the built-in HTML rendering
 	c.HTML(http.StatusOK, "templates/restaurants.tmpl", gin.H{
 		"title":       "Restaurants List",
 		"restaurants": restaurants,
 	})
 }
 
-// GetRestaurantByIdHTML returns info about a single restaurant
-func GetRestaurantByIdHTML(c *gin.Context) {
-	var restaurant Restaurant
-
-	// Input parameters from URI
-	id := c.Param("id")
-
-	// Validate that the restaurant with this name exists in the database
-	sqlStatement := `SELECT id, name, stars, address, state, website, chef, info
-					 FROM restaurants
-					 WHERE id = $1`
-
-	row := db.QueryRow(sqlStatement, id)
-	switch err := row.Scan(
-		&restaurant.ID,
-		&restaurant.Name,
-		&restaurant.Stars,
-		&restaurant.Address,
-		&restaurant.State,
-		&restaurant.Website,
-		&restaurant.Chef,
-		&restaurant.Info,
-	); err {
-	case sql.ErrNoRows:
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
-	case nil:
-		// Render HTML using the built-in HTML rendering
-		c.HTML(http.StatusOK, "templates/restaurant.tmpl", gin.H{
-			"ID":      restaurant.ID,
-			"Name":    restaurant.Name,
-			"Stars":   restaurant.Stars,
-			"Address": restaurant.Address,
-			"State":   restaurant.State,
-			"Website": restaurant.Website,
-			"Chef":    restaurant.Chef,
-			"Info":    restaurant.Info,
-		})
-	default:
-		panic(err)
+func (h *restaurantHandler) getRestaurantByIDHTML(c *gin.Context) {
+	id, err := parseID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
+
+	restaurant, err := scanRestaurant(h.db.QueryRow("SELECT "+restaurantColumns+" FROM restaurants WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		return
+	}
+	if err != nil {
+		log.Println("Error retrieving restaurant:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		return
+	}
+
+	c.HTML(http.StatusOK, "templates/restaurant.tmpl", restaurant)
 }
 
-// CreateRestaurantJSON creates a new restaurant
-func CreateRestaurantJSON(c *gin.Context) {
-	name := c.PostForm("name")
-	stars := c.PostForm("stars")
-	address := c.PostForm("address")
-	chef := c.PostForm("chef")
+func (h *restaurantHandler) createRestaurant(c *gin.Context) {
+	fields, err := parseRestaurantFields(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
-	result, readErr := db.Exec(
-		`INSERT INTO restaurants (name, stars, address, chef)
-	     VALUES (?, ?, ?, ?)`,
-		name,
-		stars,
-		address,
-		chef,
+	name, err := requiredValue(fields.Name, "name")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	address, err := requiredValue(fields.Address, "address")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	chef, err := requiredValue(fields.Chef, "chef")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	stars := 0
+	if fields.Stars != nil {
+		stars, err = validateStars(*fields.Stars)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	state := optionalValue(fields.State)
+	website := optionalValue(fields.Website)
+	info := optionalValue(fields.Info)
+
+	result, err := h.db.Exec(
+		`INSERT INTO restaurants (name, stars, address, chef, state, website, info)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		name, stars, address, chef, state, website, info,
 	)
-	if readErr != nil {
-		log.Println("Error inserting into database:", readErr)
+	if err != nil {
+		log.Println("Error inserting into database:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
 		return
 	}
 
 	newID, err := result.LastInsertId()
 	if err != nil {
-		log.Fatalln("failed to insert into database")
-	}
-	c.JSON(http.StatusCreated, int(newID))
-}
-
-// UpdateRestaurant updates an existing restaurant by ID
-func UpdateRestaurant(c *gin.Context) {
-	id := c.PostForm("updateId")
-	name := c.PostForm("updateName")
-	stars := c.PostForm("updateStars")
-	address := c.PostForm("updateAddress")
-	chef := c.PostForm("updateChef")
-	fmt.Println("fields:", name, stars, address, chef)
-
-	if name == "" {
-		log.Fatalln("name is blank")
-	}
-	if stars == "" {
-		log.Fatalln("stars are blank")
-	}
-	if address == "" {
-		log.Fatalln("address is blank")
-	}
-	if chef == "" {
-		log.Fatalln("chef is blank")
-	}
-
-	var updatedRestaurant Restaurant
-
-	// Check if the restaurant with the given ID exists
-	var existingRestaurant Restaurant
-	err := db.QueryRow("SELECT id, name, stars, address, chef, website, info FROM restaurants WHERE id = ?", id).
-		Scan(
-			&existingRestaurant.ID,
-			&existingRestaurant.Name,
-			&existingRestaurant.Stars,
-			&existingRestaurant.Address,
-			&existingRestaurant.Chef,
-			&existingRestaurant.Website,
-			&existingRestaurant.Info)
-	if err != nil {
-		log.Println("Error querying existing restaurant:", err)
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		log.Println("Error reading inserted restaurant ID:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
 		return
 	}
 
-	// Update the existing restaurant with the new data
-	_, err = db.Exec(
-		"UPDATE restaurants SET name = ?, stars = ?, address = ?, chef = ? WHERE id = ?",
-		name,
-		stars,
-		address,
-		chef,
-		id,
+	c.JSON(http.StatusCreated, Restaurant{
+		ID:      int(newID),
+		Name:    name,
+		Stars:   stars,
+		Address: address,
+		Chef:    chef,
+		State:   state,
+		Website: website,
+		Info:    info,
+	})
+}
+
+func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
+	id, err := parseID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fields, err := parseRestaurantFields(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	updated, err := scanRestaurant(h.db.QueryRow("SELECT "+restaurantColumns+" FROM restaurants WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		return
+	}
+	if err != nil {
+		log.Println("Error querying existing restaurant:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		return
+	}
+
+	if fields.Name != nil {
+		if updated.Name, err = requiredValue(fields.Name, "name"); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if fields.Stars != nil {
+		if updated.Stars, err = validateStars(*fields.Stars); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if fields.Address != nil {
+		if updated.Address, err = requiredValue(fields.Address, "address"); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if fields.Chef != nil {
+		if updated.Chef, err = requiredValue(fields.Chef, "chef"); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if fields.State != nil {
+		updated.State = strings.TrimSpace(*fields.State)
+	}
+	if fields.Website != nil {
+		updated.Website = strings.TrimSpace(*fields.Website)
+	}
+	if fields.Info != nil {
+		updated.Info = strings.TrimSpace(*fields.Info)
+	}
+
+	_, err = h.db.Exec(
+		`UPDATE restaurants
+		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?
+		 WHERE id = ?`,
+		updated.Name, updated.Stars, updated.Address, updated.Chef, updated.State, updated.Website, updated.Info, updated.ID,
 	)
 	if err != nil {
 		log.Println("Error updating restaurant:", err)
@@ -252,40 +401,41 @@ func UpdateRestaurant(c *gin.Context) {
 		return
 	}
 
-	// Return the updated restaurant
-	updatedRestaurant.ID = existingRestaurant.ID
-	c.JSON(http.StatusOK, updatedRestaurant)
+	if c.GetHeader("HX-Request") == "true" {
+		c.HTML(http.StatusOK, "restaurantRow", updated)
+		return
+	}
+	c.JSON(http.StatusOK, updated)
 }
 
-// DeleteRestaurant deletes a restaurant by ID
-func DeleteRestaurant(c *gin.Context) {
-	id := c.Param("id")
-	log.Println("deleting id:", id)
-	if id == "" {
-		log.Fatalln("id provided to DeleteRestaurant() is nil")
-	}
-
-	statement, err := db.Prepare(`DELETE FROM restaurants WHERE id = ?`)
+func (h *restaurantHandler) deleteRestaurant(c *gin.Context) {
+	id, err := parseID(c.Param("id"))
 	if err != nil {
-		log.Fatalln("failed to prepare delete statement", statement)
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
-	defer statement.Close()
 
-	result, err := statement.Exec(id)
+	result, err := h.db.Exec("DELETE FROM restaurants WHERE id = ?", id)
 	if err != nil {
 		log.Println("Error deleting restaurant:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
 		return
 	}
 
-	rowsAffected, _ := result.RowsAffected()
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		log.Println("Error checking deleted rows:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		return
+	}
 	if rowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
 		return
 	}
 
-	deletedText := "Deleted"
-	c.HTML(http.StatusOK, "templates/deleted.tmpl", gin.H{
-		"deletedText": deletedText,
-	})
+	if c.GetHeader("HX-Request") == "true" {
+		c.Status(http.StatusOK)
+		return
+	}
+	c.HTML(http.StatusOK, "templates/deleted.tmpl", gin.H{"deletedText": "Deleted"})
 }
