@@ -15,7 +15,7 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 All `Restaurant` fields are persisted to SQLite:
 - **Scalar fields**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`, `hours`.
 - **List fields** (`staff`, `photos`, `menus`): stored as JSON-encoded `TEXT` columns and decoded in `scanRestaurant`.
-- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update any relevant SQL queries. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
 
 ### SQLite Schema
 Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
