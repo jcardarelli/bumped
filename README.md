@@ -1,5 +1,12 @@
 # Bumped
-Golang API for managing restaurant info
+
+Bumped is a private, local-first restaurant tracker: keep a "want to try" list,
+log every visit with your own score, notes, and what you ordered, and find a
+place to eat. Details like Michelin stars, chefs, menus, and hours are optional
+reference fields: fill in what you know, leave the rest empty.
+
+Built with Go + Gin on top of SQLite (pure Go, no CGO), with no accounts and no
+external services — just a single binary and one database file you own.
 
 ## Stack
 * Gin Web Framework for routing
