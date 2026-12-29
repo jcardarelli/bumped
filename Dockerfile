@@ -1,21 +1,24 @@
-FROM golang:alpine3.18 AS build
+FROM golang:1.25-alpine AS build
 WORKDIR /build
-ENV CGO_ENABLED=1
-RUN apk add --no-cache \
-    gcc \
-    musl-dev
-COPY go.mod go.sum vendor main.go /build/
-COPY templates/ /build/templates/
-RUN go mod tidy && \
-    go mod vendor && \
-    go build -mod vendor -installsuffix cgo -o bumped .
+ENV CGO_ENABLED=0
 
-FROM alpine:latest
-ARG DB=nocodb/restaurants.db
-ENV GIN_MODE=release
-WORKDIR /app/
-COPY --from=build /build/templates/ ./templates/
-COPY --from=build /build/bumped .
-RUN mkdir /app/nocodb
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY main.go router.go ./
+COPY templates/ ./templates/
+
+RUN go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/bumped .
+
+FROM alpine:3.20
+RUN adduser -D -H -u 10001 app && mkdir -p /data && chown app:app /data
+
+ENV GIN_MODE=release \
+    DB=/data/restaurants.db
+
+WORKDIR /app
+COPY --from=build /out/bumped /app/bumped
+
+USER app
 EXPOSE 8083
-CMD ["/app/bumped"]
+ENTRYPOINT ["/app/bumped"]

@@ -1,40 +1,26 @@
 {{define "templates/restaurant.tmpl"}}
-<header>
-	<hgroup>
-		<h3><a href="{{.Website}}" target="new">{{.Name}}</a></h3>
-		<small>{{.Address}}</small>
-	</hgroup>
-</header>
-<div class="grid">
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{.Name}}</title>
+</head>
+<body>
+	<p><a href="/api/v1/restaurants">&larr; All restaurants</a></p>
+	<header>
+		<h1><a href="{{.Website}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a></h1>
+		<p>{{.Address}}{{if .State}}, {{.State}}{{end}}</p>
+	</header>
 	<div>
-		<h5>Staff</h5>
-		<table>
-			<tr>
-				<td>Chef</td>
-				<td><a href="#">{{.Chef}}</a>
-			</tr>
-			<tr>
-				<td>Wine Director</td>
-				<td><a href="#">TBD</a>
-			</tr>
-			<tr>
-				<td>Chef de Cuisine</td>
-				<td><a href="#">TBD</a>
-			</tr>
-			<tr>
-				<td>General Manager</td>
-				<td><a href="#">TBD</a>
-			</tr>
-			<tr>
-				<td>Bartender</td>
-				<td><a href="#">TBD</a>
-			</tr>
-		</table>
+		<h2>Chef</h2>
+		<p>{{.Chef}}</p>
 	</div>
 	<div>
-		<h5>About</h5>
+		<h2>About</h2>
 		<p>{{.Info}}</p>
 		<p>{{.Stars}} Michelin Stars</p>
 	</div>
-</div>
+</body>
+</html>
 {{end}}

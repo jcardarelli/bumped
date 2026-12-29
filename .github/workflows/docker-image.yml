@@ -2,17 +2,38 @@ name: Docker Image CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test and vet
+        run: |
+          go test ./...
+          go vet ./...
 
   build:
-
+    needs: test
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
-    - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag my-image-name:$(date +%s)
+      - uses: actions/checkout@v4
+      - name: Build the Docker image
+        run: docker build . --file Dockerfile --tag bumped:ci
+      - name: Smoke test the container
+        run: |
+          docker run -d --name bumped-smoke -p 8083:8083 bumped:ci
+          trap 'docker logs bumped-smoke; docker rm -f bumped-smoke' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8083/ping; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
