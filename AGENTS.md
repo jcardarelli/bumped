@@ -4,9 +4,9 @@ Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO requi
 
 ## Project Architecture
 
-- **Main Entry Point**: `main.go` contains the server initialization, database migrations, and routing.
-- **Routing**: Routes are defined in `newRouter(database)` in `router.go`, shared by `main()` and tests.
-- **Templates**: HTML templates are located in `templates/` and embedded into the binary via `go:embed` (`templateFiles` in `main.go`), so the binary does not depend on the working directory.
+- **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).
+- **Routing**: Routes are defined in `NewRouter(database)` in `internal/server/router.go`, shared by `main()` and tests.
+- **Templates**: HTML templates are located in `internal/server/templates/` and embedded into the binary via `go:embed` (`templateFiles` in `internal/server/templates.go`), so the binary does not depend on the working directory.
 - **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
 
 ## Data Model & Schema
@@ -20,7 +20,7 @@ All `Restaurant` fields are persisted to SQLite:
 ### SQLite Schema
 Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
 
-**Note**: on pre-goose databases that already had the four detail columns, those columns stay nullable (SQLite cannot tighten constraints in place) and their `NULL` values are backfilled to `''`; databases missing them get `NOT NULL DEFAULT ''` columns. Always write all columns explicitly, as the `INSERT` in `main.go` does.
+**Note**: on pre-goose databases that already had the four detail columns, those columns stay nullable (SQLite cannot tighten constraints in place) and their `NULL` values are backfilled to `''`; databases missing them get `NOT NULL DEFAULT ''` columns. Always write all columns explicitly, as the `INSERT` in `internal/server/handlers.go` does.
 ```sql
 CREATE TABLE IF NOT EXISTS restaurants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 - **POST `/api/v1/restaurant/create`**: Accepts form fields or JSON: `name`, `stars` (integer 0–3), `address`, `chef` (required), plus optional `state`, `website`, `info`, `hours`, `staff`, `photos`, `menus`. Returns `201` with the created `Restaurant` JSON.
 - **PATCH `/api/v1/restaurant/update/:id`**: Performs a partial update using the URL `:id` parameter (`updateId` is ignored). Accepts the same fields as create or legacy `update*` form fields (`updateName`, etc.). Returns `200` with the full updated `Restaurant` JSON, or a table-row HTML fragment when `HX-Request: true`.
-- **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `templates/deleted.tmpl` otherwise.
+- **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `internal/server/templates/deleted.tmpl` otherwise.
 
 ### Output Methods
 - **GET `/api/v1/restaurants` and `/api/v1/restaurant/:id`** return HTML pages; `/` redirects to the list and `/ping` returns `"pong"` for health checks.
@@ -56,8 +56,8 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **Format**: `gofmt -w <files>`
 - **Test**: `go test ./...`
 - **Vet**: `go vet ./...`
-- **Build**: `go build -o bumped .`
-- **Run**: `DB=/tmp/bumped.db go run .` (templates are embedded, so working directory is flexible)
+- **Build**: `go build -o bumped ./cmd/bumped`
+- **Run**: `DB=/tmp/bumped.db go run ./cmd/bumped` (templates are embedded, so working directory is flexible)
 
 ## Conventions & Best Practices
 

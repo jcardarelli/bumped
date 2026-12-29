@@ -1,0 +1,130 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+type restaurantFields struct {
+	Name    *string
+	Stars   *string
+	Address *string
+	Chef    *string
+	State   *string
+	Website *string
+	Info    *string
+	Hours   *string
+	Staff   []string
+	Photos  []string
+	Menus   []string
+}
+
+type jsonRestaurantFields struct {
+	Name    *string         `json:"name"`
+	Stars   json.RawMessage `json:"stars"`
+	Address *string         `json:"address"`
+	Chef    *string         `json:"chef"`
+	State   *string         `json:"state"`
+	Website *string         `json:"website"`
+	Info    *string         `json:"info"`
+	Hours   *string         `json:"hours"`
+	Staff   []string        `json:"staff"`
+	Photos  []string        `json:"photos"`
+	Menus   []string        `json:"menus"`
+}
+
+func parseID(raw string) (int, error) {
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		return 0, errors.New("id must be a positive integer")
+	}
+	return id, nil
+}
+
+func validateStars(raw string) (int, error) {
+	stars, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || stars < 0 || stars > 3 {
+		return 0, errors.New("stars must be an integer between 0 and 3")
+	}
+	return stars, nil
+}
+
+func firstPostForm(c *gin.Context, keys ...string) *string {
+	for _, key := range keys {
+		if value, ok := c.GetPostForm(key); ok {
+			return &value
+		}
+	}
+	return nil
+}
+
+func parseRestaurantFields(c *gin.Context) (restaurantFields, error) {
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+	if !strings.HasPrefix(contentType, "application/json") {
+		return restaurantFields{
+			Name:    firstPostForm(c, "name", "updateName"),
+			Stars:   firstPostForm(c, "stars", "updateStars"),
+			Address: firstPostForm(c, "address", "updateAddress"),
+			Chef:    firstPostForm(c, "chef", "updateChef"),
+			State:   firstPostForm(c, "state", "updateState"),
+			Website: firstPostForm(c, "website", "updateWebsite"),
+			Info:    firstPostForm(c, "info", "updateInfo"),
+			Hours:   firstPostForm(c, "hours", "updateHours"),
+			Staff:   c.PostFormArray("staff"),
+			Photos:  c.PostFormArray("photos"),
+			Menus:   c.PostFormArray("menus"),
+		}, nil
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var payload jsonRestaurantFields
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		return restaurantFields{}, errors.New("invalid JSON body")
+	}
+
+	var stars *string
+	if len(payload.Stars) > 0 && string(payload.Stars) != "null" {
+		var value string
+		if payload.Stars[0] == '"' {
+			if err := json.Unmarshal(payload.Stars, &value); err != nil {
+				return restaurantFields{}, errors.New("stars must be a number or numeric string")
+			}
+		} else {
+			value = string(payload.Stars)
+		}
+		stars = &value
+	}
+
+	return restaurantFields{
+		Name:    payload.Name,
+		Stars:   stars,
+		Address: payload.Address,
+		Chef:    payload.Chef,
+		State:   payload.State,
+		Website: payload.Website,
+		Info:    payload.Info,
+		Hours:   payload.Hours,
+		Staff:   payload.Staff,
+		Photos:  payload.Photos,
+		Menus:   payload.Menus,
+	}, nil
+}
+
+func requiredValue(field *string, name string) (string, error) {
+	if field == nil || strings.TrimSpace(*field) == "" {
+		return "", errors.New(name + " is required")
+	}
+	return strings.TrimSpace(*field), nil
+}
+
+func optionalValue(field *string) string {
+	if field == nil {
+		return ""
+	}
+	return strings.TrimSpace(*field)
+}
