@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,24 +12,36 @@ import (
 	"github.com/jcardarelli/bumped/internal/store"
 )
 
-// runCLI executes the CLI in-process and returns its stdout along with the
-// error (if any) from the command chain.
-func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
+// failingReader always fails with a non-EOF error, simulating a broken stdin.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("stdin exploded") }
+
+// runCLIStreams executes the CLI in-process and returns stdout, stderr, and
+// any error from the command chain.
+func runCLIStreams(t *testing.T, stdin io.Reader, args ...string) (string, string, error) {
 	t.Helper()
 	opts := &rootOptions{}
 	root := newRootCmd(opts)
 
-	var out bytes.Buffer
-	root.SetOut(&out)
-	root.SetErr(&out)
-	root.SetIn(strings.NewReader(stdin))
+	var outBuf, errBuf bytes.Buffer
+	root.SetOut(&outBuf)
+	root.SetErr(&errBuf)
+	root.SetIn(stdin)
 	root.SetArgs(args)
 
 	err := root.Execute()
 	if opts.store != nil {
 		_ = opts.store.Close()
 	}
-	return out.String(), err
+	return outBuf.String(), errBuf.String(), err
+}
+
+// runCLI executes the CLI in-process and returns its stdout along with the
+// error (if any) from the command chain.
+func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
+	stdout, _, err := runCLIStreams(t, strings.NewReader(stdin), args...)
+	return stdout, err
 }
 
 func sampleRestaurant() store.Restaurant {
@@ -236,6 +250,8 @@ func TestCLIValidationErrors(t *testing.T) {
 		{"not found", []string{"--db", dbPath, "show", "42"}, "restaurant #42 not found"},
 		{"no update fields", []string{"--db", dbPath, "update", "1"}, "no fields to update"},
 		{"blank required on update", []string{"--db", dbPath, "update", "1", "--name", " "}, "name is required"},
+		{"stray list arg", []string{"--db", dbPath, "list", "NY"}, "unknown command"},
+		{"stray create arg", []string{"--db", dbPath, "create", "extra", "--name", "a", "--address", "b", "--chef", "c"}, "unknown command"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -247,6 +263,71 @@ func TestCLIValidationErrors(t *testing.T) {
 				t.Fatalf("error %q does not contain %q", err.Error(), tc.want)
 			}
 		})
+	}
+}
+
+func TestCLIDeleteJSONModeKeepsStdoutParseable(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cli.db")
+	if _, err := runCLI(t, "", "--db", dbPath, "create", "--name", "X", "--address", "a", "--chef", "c"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Aborting in --json mode emits JSON on stdout and keeps the prompt on stderr.
+	stdout, stderr, err := runCLIStreams(t, strings.NewReader("n\n"), "--db", dbPath, "delete", "1", "--json")
+	if err != nil {
+		t.Fatalf("aborted delete should not fail: %v", err)
+	}
+	var aborted struct {
+		ID      int  `json:"id"`
+		Deleted bool `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &aborted); err != nil {
+		t.Fatalf("abort output must be valid JSON:\n%s", stdout)
+	}
+	if aborted.ID != 1 || aborted.Deleted {
+		t.Fatalf("unexpected abort payload: %+v", aborted)
+	}
+	if !strings.Contains(stderr, "[y/N]") {
+		t.Errorf("expected confirmation prompt on stderr, got:\n%s", stderr)
+	}
+	if strings.Contains(stdout, "[y/N]") {
+		t.Errorf("prompt leaked into stdout:\n%s", stdout)
+	}
+
+	// A confirmed deletion also keeps stdout as pure JSON.
+	stdout, stderr, err = runCLIStreams(t, strings.NewReader("y\n"), "--db", dbPath, "delete", "1", "--json")
+	if err != nil {
+		t.Fatalf("confirmed delete: %v", err)
+	}
+	var deleted struct {
+		ID      int  `json:"id"`
+		Deleted bool `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &deleted); err != nil {
+		t.Fatalf("confirm output must be valid JSON:\n%s", stdout)
+	}
+	if deleted.ID != 1 || !deleted.Deleted {
+		t.Fatalf("unexpected confirm payload: %+v", deleted)
+	}
+	if !strings.Contains(stderr, "[y/N]") {
+		t.Errorf("expected confirmation prompt on stderr, got:\n%s", stderr)
+	}
+}
+
+func TestCLIDeleteSurfacesStdinErrors(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cli.db")
+	if _, err := runCLI(t, "", "--db", dbPath, "create", "--name", "X", "--address", "a", "--chef", "c"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, _, err := runCLIStreams(t, failingReader{}, "--db", dbPath, "delete", "1")
+	if err == nil || !strings.Contains(err.Error(), "reading confirmation") {
+		t.Fatalf("expected reading confirmation error, got %v", err)
+	}
+
+	stdout, err := runCLI(t, "", "--db", dbPath, "list")
+	if err != nil || !strings.Contains(stdout, "X") {
+		t.Fatalf("restaurant should survive a failed confirmation:\n%s\n%v", stdout, err)
 	}
 }
 

@@ -59,6 +59,11 @@ func TestStoreCRUDRoundTrip(t *testing.T) {
 	assert.Equal(t, 1, updated.Stars)
 	assert.Equal(t, "Joe's Pizza", updated.Name)
 
+	// Update returns the row as persisted, not a computed approximation.
+	reloaded, err := s.Get(created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, reloaded, updated)
+
 	// Updating a missing restaurant reports ErrNotFound rather than writing.
 	_, err = s.Update(created.ID+1000, Patch{Stars: ptr(2)})
 	assert.ErrorIs(t, err, ErrNotFound)
@@ -80,6 +85,26 @@ func TestStoreCreateStoresEmptyListsAsEmptyStrings(t *testing.T) {
 	assert.Empty(t, staff, "nil lists must be stored as '', not 'null'")
 	assert.Empty(t, photos)
 	assert.Empty(t, menus)
+}
+
+func TestStoreUpdatePreservesExplicitlyClearedLists(t *testing.T) {
+	s := newTestStore(t)
+
+	created, err := s.Create(Restaurant{Name: "X", Address: "a", Chef: "c", Staff: []string{"Alice"}, Photos: []string{"p.jpg"}, Menus: []string{"m.pdf"}})
+	require.NoError(t, err)
+
+	emptyStaff, emptyPhotos, emptyMenus := []string{}, []string{}, []string{}
+	updated, err := s.Update(created.ID, Patch{Staff: &emptyStaff, Photos: &emptyPhotos, Menus: &emptyMenus})
+	require.NoError(t, err)
+
+	// Clearing a list must not turn it into nil: JSON consumers rely on []
+	// versus null carrying meaning.
+	assert.NotNil(t, updated.Staff)
+	assert.Empty(t, updated.Staff)
+	assert.NotNil(t, updated.Photos)
+	assert.Empty(t, updated.Photos)
+	assert.NotNil(t, updated.Menus)
+	assert.Empty(t, updated.Menus)
 }
 
 func TestStoreListStateFilter(t *testing.T) {

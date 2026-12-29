@@ -15,6 +15,7 @@ func newListCmd(opts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Short:   "List restaurants",
+		Args:    cobra.NoArgs,
 		PreRunE: opts.preRun,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			restaurants, err := opts.store.List(strings.TrimSpace(state))

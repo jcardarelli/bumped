@@ -27,6 +27,7 @@ func newCreateCmd(opts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create",
 		Short:   "Create a restaurant",
+		Args:    cobra.NoArgs,
 		PreRunE: opts.preRun,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cleanName, err := requiredValue(name, "name")
