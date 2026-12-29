@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jcardarelli/bumped/migrations"
 
@@ -86,6 +87,19 @@ func EncodeListField(values []string) string {
 		return ""
 	}
 	return string(data)
+}
+
+// searchDoc builds the flattened text that migration 00003 indexes with
+// FTS5. It joins the human-readable fields with spaces and flattens list
+// fields to their items; website URLs are excluded because their tokens
+// (https, com, file extensions) are search noise. The migration backfills
+// pre-existing rows with an equivalent SQL expression.
+func searchDoc(r Restaurant) string {
+	fields := []string{r.Name, r.Chef, r.Address, r.State, r.Info, r.Hours}
+	for _, list := range [][]string{r.Staff, r.Photos, r.Menus} {
+		fields = append(fields, list...)
+	}
+	return strings.Join(fields, " ")
 }
 
 // Store wraps the SQLite database shared by the web server and the CLI.
@@ -170,9 +184,9 @@ func (s *Store) Get(id int) (Restaurant, error) {
 // Create inserts a restaurant and returns it with its new ID assigned.
 func (s *Store) Create(r Restaurant) (Restaurant, error) {
 	result, err := s.db.Exec(
-		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Name, r.Stars, r.Address, r.Chef, r.State, r.Website, r.Info, r.Hours, EncodeListField(r.Staff), EncodeListField(r.Photos), EncodeListField(r.Menus),
+		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus, search_text)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Name, r.Stars, r.Address, r.Chef, r.State, r.Website, r.Info, r.Hours, EncodeListField(r.Staff), EncodeListField(r.Photos), EncodeListField(r.Menus), searchDoc(r),
 	)
 	if err != nil {
 		return Restaurant{}, err
@@ -264,10 +278,10 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 
 	result, err := tx.Exec(
 		`UPDATE restaurants
-		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?
+		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?, search_text = ?
 		 WHERE id = ?`,
 		current.Name, current.Stars, current.Address, current.Chef, current.State, current.Website, current.Info, current.Hours,
-		EncodeListField(current.Staff), EncodeListField(current.Photos), EncodeListField(current.Menus), current.ID,
+		EncodeListField(current.Staff), EncodeListField(current.Photos), EncodeListField(current.Menus), searchDoc(current), current.ID,
 	)
 	if err != nil {
 		return Restaurant{}, err
@@ -306,4 +320,64 @@ func (s *Store) Delete(id int) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// Search returns up to limit restaurants whose indexed search document
+// matches the query, best match first (BM25 ranking via the FTS5 index from
+// migration 00003). Terms are combined with AND and matched literally, so
+// user input can never inject FTS query syntax. An empty or whitespace-only
+// query matches nothing. Limits below 1 are clamped to 1.
+func (s *Store) Search(query string, limit int) ([]Restaurant, error) {
+	match := buildMatchQuery(query)
+	if match == "" {
+		return make([]Restaurant, 0), nil
+	}
+	if limit < 1 {
+		limit = 1
+	}
+
+	rows, err := s.db.Query(
+		"SELECT "+Columns+
+			" FROM restaurant_search"+
+			" JOIN restaurants ON restaurants.id = restaurant_search.rowid"+
+			" WHERE restaurant_search MATCH ?"+
+			" ORDER BY bm25(restaurant_search)"+
+			" LIMIT ?",
+		match, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	restaurants := make([]Restaurant, 0)
+	for rows.Next() {
+		restaurant, err := ScanRestaurant(rows)
+		if err != nil {
+			return nil, err
+		}
+		restaurants = append(restaurants, restaurant)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return restaurants, nil
+}
+
+// buildMatchQuery converts free-form user input into a safe FTS5 MATCH
+// expression: whitespace-separated terms, each double-quoted (with inner
+// quotes doubled) and joined with AND. Double-quoted strings are literals in
+// FTS5, so operators like AND/OR/NEAR and column filters typed by a user are
+// matched as plain text instead of being parsed. Returns "" when the query
+// has no terms.
+func buildMatchQuery(query string) string {
+	terms := strings.Fields(query)
+	if len(terms) == 0 {
+		return ""
+	}
+	quoted := make([]string, len(terms))
+	for i, term := range terms {
+		quoted[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"`
+	}
+	return strings.Join(quoted, " AND ")
 }

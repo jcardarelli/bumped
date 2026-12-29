@@ -64,6 +64,47 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/restaurants/search:
+    get:
+      tags: [restaurants]
+      summary: Search restaurants
+      description: |
+        Ranked keyword search over restaurant name, chef, address, state,
+        info, hours, staff, photos, and menus using SQLite FTS5 with BM25
+        ranking. Space-separated terms are combined with AND and matched
+        literally, so query syntax such as `AND` or `NEAR` is treated as
+        plain text. Returns the same HTML list page used by the list
+        endpoint.
+      operationId: searchRestaurants
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Space-separated search terms; matching is case-insensitive.
+          schema:
+            type: string
+            minLength: 1
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of results to return, best match first.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: HTML list of matching restaurants, best match first
+          content:
+            text/html:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/restaurant/{id}:
     get:
       tags: [restaurants]

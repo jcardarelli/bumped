@@ -30,6 +30,16 @@
 </head>
 <body>
 	<h1>{{.title}}</h1>
+	<form action="/api/v1/restaurants/search" method="get" role="search">
+		<input type="search" name="q" value="{{.query}}" placeholder="Search restaurants" aria-label="Search restaurants">
+		<button type="submit">Search</button>
+	</form>
+	{{if .query}}
+	<p>
+		{{if eq (len .restaurants) 1}}1 result{{else}}{{len .restaurants}} results{{end}}
+		for &ldquo;{{.query}}&rdquo;
+	</p>
+	{{end}}
 	<table>
 		<thead>
 			<tr>

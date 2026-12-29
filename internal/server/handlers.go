@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jcardarelli/bumped/internal/store"
@@ -44,6 +45,46 @@ func (h *restaurantHandler) getRestaurantsHTML(w http.ResponseWriter, r *http.Re
 	h.render(w, http.StatusOK, "templates/restaurants.tmpl", map[string]any{
 		"title":       "Restaurants List",
 		"restaurants": restaurants,
+	})
+}
+
+// Bounds for the optional limit parameter on the search endpoint.
+const (
+	searchLimitDefault = 20
+	searchLimitMax     = 100
+)
+
+// searchRestaurants renders full-text search results for ?q=, ranked by
+// relevance (SQLite FTS5, BM25). limit optionally caps the number of rows
+// (1-100, default 20).
+func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		writeJSONError(w, http.StatusBadRequest, "q is required")
+		return
+	}
+
+	limit := searchLimitDefault
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > searchLimitMax {
+			writeJSONError(w, http.StatusBadRequest, "limit must be an integer between 1 and 100")
+			return
+		}
+		limit = parsed
+	}
+
+	restaurants, err := h.store.Search(query, limit)
+	if err != nil {
+		log.Println("Error searching restaurants:", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+
+	h.render(w, http.StatusOK, "templates/restaurants.tmpl", map[string]any{
+		"title":       "Search Results",
+		"restaurants": restaurants,
+		"query":       query,
 	})
 }
 
