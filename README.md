@@ -6,9 +6,7 @@ Golang API for managing restaurant info
 * SQLite via `modernc.org/sqlite` (pure Go, CGO not required)
 
 ## Container (`ko`)
-`ko` is **only** needed to build container images (regular `go build` / `go run` / `go test` only require Go).
-
-Install [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or invoke it directly via `go run github.com/google/ko@latest`:
+Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```
 IMAGE=$(ko build --local --base-import-paths .)
 docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/restaurants.db --rm "$IMAGE"
