@@ -15,4 +15,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 );
 
 -- +goose Down
-DROP TABLE IF EXISTS restaurants;
+-- Intentionally a no-op: 00001 is also recorded as applied on pre-goose
+-- databases via CREATE TABLE IF NOT EXISTS, so dropping the table here could
+-- destroy pre-existing restaurant data on rollback.
+SELECT 1;

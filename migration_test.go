@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -189,4 +192,27 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 		require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM restaurants WHERE "+column+" IS NULL").Scan(&nulls))
 		assert.Zero(t, nulls, "column %s still has NULLs", column)
 	}
+}
+
+func TestRollbackDoesNotDropLegacyRestaurants(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollback.db")
+
+	legacy, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = legacy.Exec(legacyRestaurantsSchema)
+	require.NoError(t, err)
+	require.NoError(t, legacy.Close())
+
+	database, err := openDatabase(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { database.Close() })
+
+	provider, err := goose.NewProvider(goose.DialectSQLite3, database, os.DirFS("migrations"))
+	require.NoError(t, err)
+	_, err = provider.DownTo(context.Background(), 0)
+	require.NoError(t, err)
+
+	var count int
+	require.NoError(t, database.QueryRow("SELECT COUNT(*) FROM restaurants WHERE name = 'Old Place'").Scan(&count))
+	assert.Equal(t, 1, count)
 }
