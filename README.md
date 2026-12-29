@@ -46,6 +46,19 @@ go test ./...
 go vet ./...
 ```
 
+### CLI
+A companion command-line tool (`cmd/bumped-cli`) manages the same SQLite database without running the web server:
+```sh
+go build -o bumped-cli ./cmd/bumped-cli
+
+bumped-cli --db /tmp/bumped.db create --name "Joe's Pizza" --address "123 Main St" --chef Joe --stars 3
+bumped-cli --db /tmp/bumped.db list [--state NY]
+bumped-cli --db /tmp/bumped.db show 1
+bumped-cli --db /tmp/bumped.db update 1 --stars 2 --info "visit log"
+bumped-cli --db /tmp/bumped.db delete 1   # prompts for confirmation; --force skips it
+```
+The database comes from `--db`, falling back to the `DB` environment variable; pending migrations run automatically, so the CLI works against databases created by older versions. Every command accepts `--json` for script-friendly output, and `create`/`update` accept `--staff`, `--photos`, and `--menus` as comma-separated lists. Only fields you pass to `update` are changed.
+
 ## Container (`ko`)
 Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```sh
