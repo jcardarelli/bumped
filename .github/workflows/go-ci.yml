@@ -31,10 +31,13 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          # The default 'some' quantifier ignores negated patterns; they only
+          # take effect with 'some-with-excludes'.
+          predicate-quantifier: 'some-with-excludes'
           filters: |
             code:
               - '**'
-              - '!**.md'
+              - '!**/*.md'
               - '!docs/**'
 
   test:
