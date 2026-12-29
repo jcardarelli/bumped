@@ -1,7 +1,7 @@
 {{/*
 Expand the name of the chart.
 */}}
-{{- define "fancy-api.name" -}}
+{{- define "bumped.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
@@ -10,7 +10,7 @@ Create a default fully qualified app name.
 We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
 If release name contains chart name it will be used as a full name.
 */}}
-{{- define "fancy-api.fullname" -}}
+{{- define "bumped.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -26,16 +26,16 @@ If release name contains chart name it will be used as a full name.
 {{/*
 Create chart name and version as used by the chart label.
 */}}
-{{- define "fancy-api.chart" -}}
+{{- define "bumped.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Common labels
 */}}
-{{- define "fancy-api.labels" -}}
-helm.sh/chart: {{ include "fancy-api.chart" . }}
-{{ include "fancy-api.selectorLabels" . }}
+{{- define "bumped.labels" -}}
+helm.sh/chart: {{ include "bumped.chart" . }}
+{{ include "bumped.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -45,17 +45,17 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "fancy-api.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "fancy-api.name" . }}
+{{- define "bumped.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "bumped.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
 Create the name of the service account to use
 */}}
-{{- define "fancy-api.serviceAccountName" -}}
+{{- define "bumped.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
-{{- default (include "fancy-api.fullname" .) .Values.serviceAccount.name }}
+{{- default (include "bumped.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
