@@ -37,7 +37,13 @@ func newDeleteCmd(opts *rootOptions) *cobra.Command {
 					return fmt.Errorf("loading restaurant: %w", err)
 				}
 
-				fmt.Fprintf(out, "Delete restaurant #%d (%s)? [y/N] ", id, restaurant.Name)
+				// In --json mode stdout must stay parseable, so the prompt and
+				// other human chatter go to stderr instead.
+				promptOut := out
+				if jsonOutput {
+					promptOut = cmd.ErrOrStderr()
+				}
+				fmt.Fprintf(promptOut, "Delete restaurant #%d (%s)? [y/N] ", id, restaurant.Name)
 				reader := bufio.NewReader(cmd.InOrStdin())
 				answer, readErr := reader.ReadString('\n')
 				// EOF or a missing trailing newline still yields a usable answer;
@@ -48,6 +54,12 @@ func newDeleteCmd(opts *rootOptions) *cobra.Command {
 				switch strings.ToLower(strings.TrimSpace(answer)) {
 				case "y", "yes":
 				default:
+					if jsonOutput {
+						if err := writeJSON(out, map[string]any{"id": id, "deleted": false}); err != nil {
+							return err
+						}
+						return nil
+					}
 					fmt.Fprintln(out, "Aborted.")
 					return nil
 				}

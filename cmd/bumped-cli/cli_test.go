@@ -266,6 +266,54 @@ func TestCLIValidationErrors(t *testing.T) {
 	}
 }
 
+func TestCLIDeleteJSONModeKeepsStdoutParseable(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cli.db")
+	if _, err := runCLI(t, "", "--db", dbPath, "create", "--name", "X", "--address", "a", "--chef", "c"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Aborting in --json mode emits JSON on stdout and keeps the prompt on stderr.
+	stdout, stderr, err := runCLIStreams(t, strings.NewReader("n\n"), "--db", dbPath, "delete", "1", "--json")
+	if err != nil {
+		t.Fatalf("aborted delete should not fail: %v", err)
+	}
+	var aborted struct {
+		ID      int  `json:"id"`
+		Deleted bool `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &aborted); err != nil {
+		t.Fatalf("abort output must be valid JSON:\n%s", stdout)
+	}
+	if aborted.ID != 1 || aborted.Deleted {
+		t.Fatalf("unexpected abort payload: %+v", aborted)
+	}
+	if !strings.Contains(stderr, "[y/N]") {
+		t.Errorf("expected confirmation prompt on stderr, got:\n%s", stderr)
+	}
+	if strings.Contains(stdout, "[y/N]") {
+		t.Errorf("prompt leaked into stdout:\n%s", stdout)
+	}
+
+	// A confirmed deletion also keeps stdout as pure JSON.
+	stdout, stderr, err = runCLIStreams(t, strings.NewReader("y\n"), "--db", dbPath, "delete", "1", "--json")
+	if err != nil {
+		t.Fatalf("confirmed delete: %v", err)
+	}
+	var deleted struct {
+		ID      int  `json:"id"`
+		Deleted bool `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &deleted); err != nil {
+		t.Fatalf("confirm output must be valid JSON:\n%s", stdout)
+	}
+	if deleted.ID != 1 || !deleted.Deleted {
+		t.Fatalf("unexpected confirm payload: %+v", deleted)
+	}
+	if !strings.Contains(stderr, "[y/N]") {
+		t.Errorf("expected confirmation prompt on stderr, got:\n%s", stderr)
+	}
+}
+
 func TestCLIDeleteSurfacesStdinErrors(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "cli.db")
 	if _, err := runCLI(t, "", "--db", dbPath, "create", "--name", "X", "--address", "a", "--chef", "c"); err != nil {
