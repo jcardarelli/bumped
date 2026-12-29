@@ -236,6 +236,8 @@ func TestCLIValidationErrors(t *testing.T) {
 		{"not found", []string{"--db", dbPath, "show", "42"}, "restaurant #42 not found"},
 		{"no update fields", []string{"--db", dbPath, "update", "1"}, "no fields to update"},
 		{"blank required on update", []string{"--db", dbPath, "update", "1", "--name", " "}, "name is required"},
+		{"stray list arg", []string{"--db", dbPath, "list", "NY"}, "unknown command"},
+		{"stray create arg", []string{"--db", dbPath, "create", "extra", "--name", "a", "--address", "b", "--chef", "c"}, "unknown command"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
