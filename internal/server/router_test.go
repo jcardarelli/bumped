@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,9 +14,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func newTestRouter(t *testing.T) *gin.Engine {
+func newTestRouter(t *testing.T) (*gin.Engine, *sql.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -29,7 +31,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	if err != nil {
 		t.Fatalf("new router: %v", err)
 	}
-	return router
+	return router, database
 }
 
 func requireStatus(t *testing.T, writer *httptest.ResponseRecorder, want int) {
@@ -74,7 +76,7 @@ func createTestRestaurant(t *testing.T, router http.Handler) Restaurant {
 }
 
 func TestPingAndRoot(t *testing.T) {
-	router := newTestRouter(t)
+	router, _ := newTestRouter(t)
 
 	writer := performRequest(router, http.MethodGet, "/ping", "", nil, nil)
 	assert.Equal(t, http.StatusOK, writer.Code)
@@ -86,7 +88,7 @@ func TestPingAndRoot(t *testing.T) {
 }
 
 func TestRestaurantCRUD(t *testing.T) {
-	router := newTestRouter(t)
+	router, _ := newTestRouter(t)
 	created := createTestRestaurant(t, router)
 	assert.Positive(t, created.ID)
 
@@ -131,7 +133,7 @@ func TestRestaurantCRUD(t *testing.T) {
 }
 
 func TestCreateJSON(t *testing.T) {
-	router := newTestRouter(t)
+	router, _ := newTestRouter(t)
 	body := []byte(`{"name":"Le Bernardin","stars":3,"address":"155 W 51st St","chef":"Eric Ripert","state":"NY","website":"https://example.com","info":"Seafood"}`)
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
 	requireStatus(t, writer, http.StatusCreated)
@@ -145,7 +147,7 @@ func TestCreateJSON(t *testing.T) {
 }
 
 func TestInvalidInputsReturn4xxWithoutPoisoningDB(t *testing.T) {
-	router := newTestRouter(t)
+	router, _ := newTestRouter(t)
 
 	for _, stars := range []string{"abc", "-1", "4", ""} {
 		form := url.Values{"name": {"Bad Stars"}, "stars": {stars}, "address": {"1 Main St"}, "chef": {"Chef"}}
@@ -190,8 +192,73 @@ func TestInvalidInputsReturn4xxWithoutPoisoningDB(t *testing.T) {
 	assert.Equal(t, http.StatusOK, writer.Code)
 }
 
+func TestMissingListFieldsAreStoredAsEmptyStrings(t *testing.T) {
+	router, database := newTestRouter(t)
+
+	// JSON create without list fields.
+	body := []byte(`{"name":"JSON Place","stars":1,"address":"1 Main St","chef":"Chef One"}`)
+	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	// Form create without list fields.
+	form := url.Values{"name": {"Form Place"}, "stars": {"2"}, "address": {"2 Main St"}, "chef": {"Chef Two"}}
+	writer = performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	for _, id := range []int{1, 2} {
+		var hours, staff, photos, menus string
+		err := database.QueryRow("SELECT hours, staff, photos, menus FROM restaurants WHERE id = ?", id).Scan(&hours, &staff, &photos, &menus)
+		require.NoError(t, err)
+		assert.Equal(t, "", hours, "hours for id %d", id)
+		assert.Equal(t, "", staff, "staff for id %d", id)
+		assert.Equal(t, "", photos, "photos for id %d", id)
+		assert.Equal(t, "", menus, "menus for id %d", id)
+	}
+}
+
+func TestUpdateWithoutListFieldsPreservesStoredLists(t *testing.T) {
+	router, database := newTestRouter(t)
+
+	body := []byte(`{"name":"List Place","stars":1,"address":"3 Main St","chef":"Chef Three","staff":["Alice"],"photos":["a.jpg"],"menus":["dinner.pdf"]}`)
+	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	// A form update that omits the list fields must not overwrite them.
+	form := url.Values{"updateName": {"Renamed Place"}}
+	writer = performRequest(router, http.MethodPatch, "/api/v1/restaurant/update/1", "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
+	requireStatus(t, writer, http.StatusOK)
+
+	var staff, photos, menus string
+	err := database.QueryRow("SELECT staff, photos, menus FROM restaurants WHERE id = 1").Scan(&staff, &photos, &menus)
+	require.NoError(t, err)
+	assert.JSONEq(t, `["Alice"]`, staff)
+	assert.JSONEq(t, `["a.jpg"]`, photos)
+	assert.JSONEq(t, `["dinner.pdf"]`, menus)
+
+	// The updated restaurant still decodes its lists.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurant/1", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Body.String(), "Renamed Place")
+}
+
+func TestExplicitEmptyListClearsStoredList(t *testing.T) {
+	router, database := newTestRouter(t)
+
+	body := []byte(`{"name":"Clear Place","stars":1,"address":"4 Main St","chef":"Chef Four","staff":["Alice"]}`)
+	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	body = []byte(`{"staff":[]}`)
+	writer = performRequest(router, http.MethodPatch, "/api/v1/restaurant/update/1", "application/json", body, nil)
+	requireStatus(t, writer, http.StatusOK)
+
+	var staff string
+	require.NoError(t, database.QueryRow("SELECT staff FROM restaurants WHERE id = 1").Scan(&staff))
+	assert.Equal(t, "", staff)
+}
+
 func TestRestaurantDetailPageShowsDetailFields(t *testing.T) {
-	router := newTestRouter(t)
+	router, _ := newTestRouter(t)
 
 	body := []byte(`{"name":"Detail Cafe","stars":2,"address":"9 Elm St","chef":"Chef Lin","hours":"Tue-Sun 5-10pm","staff":["Alice","Bob"],"photos":["room.jpg"],"menus":["dinner.pdf"]}`)
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)

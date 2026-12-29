@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -104,14 +103,10 @@ func (h *restaurantHandler) createRestaurant(c *gin.Context) {
 	info := optionalValue(fields.Info)
 	hours := optionalValue(fields.Hours)
 
-	staffJSON, _ := json.Marshal(fields.Staff)
-	photosJSON, _ := json.Marshal(fields.Photos)
-	menusJSON, _ := json.Marshal(fields.Menus)
-
 	result, err := h.db.Exec(
 		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		name, stars, address, chef, state, website, info, hours, string(staffJSON), string(photosJSON), string(menusJSON),
+		name, stars, address, chef, state, website, info, hours, encodeListField(fields.Staff), encodeListField(fields.Photos), encodeListField(fields.Menus),
 	)
 	if err != nil {
 		log.Println("Error inserting into database:", err)
@@ -212,15 +207,11 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 		updated.Menus = fields.Menus
 	}
 
-	staffJSON, _ := json.Marshal(updated.Staff)
-	photosJSON, _ := json.Marshal(updated.Photos)
-	menusJSON, _ := json.Marshal(updated.Menus)
-
 	_, err = h.db.Exec(
 		`UPDATE restaurants
 		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?
 		 WHERE id = ?`,
-		updated.Name, updated.Stars, updated.Address, updated.Chef, updated.State, updated.Website, updated.Info, updated.Hours, string(staffJSON), string(photosJSON), string(menusJSON), updated.ID,
+		updated.Name, updated.Stars, updated.Address, updated.Chef, updated.State, updated.Website, updated.Info, updated.Hours, encodeListField(updated.Staff), encodeListField(updated.Photos), encodeListField(updated.Menus), updated.ID,
 	)
 	if err != nil {
 		log.Println("Error updating restaurant:", err)
