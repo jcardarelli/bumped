@@ -44,7 +44,7 @@ func newRootCmd(opts *rootOptions) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVar(&opts.dbPath, "db", "", "path to the SQLite database file (defaults to the DB environment variable)")
-	root.AddCommand(newListCmd(opts), newShowCmd(opts))
+	root.AddCommand(newListCmd(opts), newShowCmd(opts), newCreateCmd(opts), newUpdateCmd(opts), newDeleteCmd(opts))
 	return root
 }
 
