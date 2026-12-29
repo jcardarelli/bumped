@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -137,4 +139,187 @@ func TestStoreListReturnsNonNilSlice(t *testing.T) {
 	listed, err := s.List("")
 	require.NoError(t, err)
 	assert.NotNil(t, listed, "empty result must serialize as [] rather than null")
+}
+
+func TestSearchDocFlattensFields(t *testing.T) {
+	doc := searchDoc(Restaurant{
+		Name:    "Joe's Pizza",
+		Chef:    "Joe",
+		Address: "123 Main St",
+		State:   "NY",
+		Website: "https://joes.example.com",
+		Info:    "cash only",
+		Hours:   "9AM-9PM",
+		Staff:   []string{"Mario"},
+		Photos:  []string{"p.jpg"},
+		Menus:   []string{"dinner.pdf"},
+	})
+	for _, want := range []string{"Joe's Pizza", "Joe", "123 Main St", "NY", "cash only", "9AM-9PM", "Mario", "p.jpg", "dinner.pdf"} {
+		assert.Contains(t, doc, want)
+	}
+	assert.NotContains(t, doc, "joes.example.com", "website URLs are excluded as search noise")
+}
+
+func TestStoreSearchFindsRestaurantsAcrossFields(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Create(sampleRestaurant()) // Joe's Pizza; staff Mario; info cash only
+	require.NoError(t, err)
+	_, err = s.Create(Restaurant{
+		Name: "Seafood Tower", Address: "1 Bay St", Chef: "Ana", State: "CA",
+		Info: "tasting menu focused on seafood", Staff: []string{"Kim"},
+	})
+	require.NoError(t, err)
+
+	byName, err := s.Search("pizza", 10)
+	require.NoError(t, err)
+	require.Len(t, byName, 1)
+	assert.Equal(t, "Joe's Pizza", byName[0].Name)
+
+	byInfo, err := s.Search("seafood", 10)
+	require.NoError(t, err)
+	require.Len(t, byInfo, 1)
+	assert.Equal(t, "Seafood Tower", byInfo[0].Name)
+
+	byStaff, err := s.Search("Mario", 10)
+	require.NoError(t, err)
+	require.Len(t, byStaff, 1)
+	assert.Equal(t, "Joe's Pizza", byStaff[0].Name)
+
+	// Terms combine with AND: only docs containing every term match.
+	both, err := s.Search("seafood menu", 10)
+	require.NoError(t, err)
+	require.Len(t, both, 1, "Seafood Tower mentions both terms")
+	either, err := s.Search("pizza seafood", 10)
+	require.NoError(t, err)
+	assert.Empty(t, either, "no single restaurant contains both terms")
+
+	// Matching is case-insensitive.
+	upper, err := s.Search("SEAFOOD", 10)
+	require.NoError(t, err)
+	require.Len(t, upper, 1)
+}
+
+func TestStoreSearchRanksShorterDocsFirstAndHonorsLimit(t *testing.T) {
+	s := newTestStore(t)
+
+	// Both documents mention "tasting" exactly once; BM25 length
+	// normalization should then favor the much shorter one.
+	longInfo := "an encyclopedic evening of courses and wine pairings " + strings.Repeat("with commentary between plates. ", 15) + "closing with one tasting plate"
+	_, err := s.Create(Restaurant{Name: "Long Winded Bistro", Address: "x", Chef: "c", Info: longInfo})
+	require.NoError(t, err)
+	_, err = s.Create(Restaurant{Name: "Tasting Bar", Address: "x", Chef: "c"})
+	require.NoError(t, err)
+
+	results, err := s.Search("tasting", 10)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.Equal(t, "Tasting Bar", results[0].Name, "BM25 should favor the shorter document")
+
+	limited, err := s.Search("tasting", 1)
+	require.NoError(t, err)
+	require.Len(t, limited, 1)
+	assert.Equal(t, "Tasting Bar", limited[0].Name)
+}
+
+func TestStoreSearchStaysInSyncWithWrites(t *testing.T) {
+	s := newTestStore(t)
+
+	created, err := s.Create(Restaurant{Name: "Original Name", Address: "a", Chef: "c"})
+	require.NoError(t, err)
+
+	found, err := s.Search("Original", 10)
+	require.NoError(t, err)
+	require.Len(t, found, 1, "created rows must be indexed")
+
+	_, err = s.Update(created.ID, Patch{Name: ptr("Renamed Place")})
+	require.NoError(t, err)
+
+	stale, err := s.Search("Original", 10)
+	require.NoError(t, err)
+	assert.Empty(t, stale, "renamed-away term must leave the index")
+
+	fresh, err := s.Search("Renamed", 10)
+	require.NoError(t, err)
+	require.Len(t, fresh, 1, "updates must re-index the row")
+
+	require.NoError(t, s.Delete(created.ID))
+	gone, err := s.Search("Renamed", 10)
+	require.NoError(t, err)
+	assert.Empty(t, gone, "deleted rows must leave the index")
+}
+
+func TestStoreSearchTreatsQueryAsLiteral(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Create(Restaurant{Name: "AND OR NEAR", Address: "a", Chef: "c"})
+	require.NoError(t, err)
+
+	for _, query := range []string{
+		`"unbalanced`,  // stray quote must not break parsing
+		`NEAR(a b)`,    // operator syntax is matched as text
+		"name: pizza",  // column filters are matched as text
+		"a OR b NOT c", // boolean operators are matched as text
+		`""`,           // empty quoted string
+	} {
+		_, err := s.Search(query, 10)
+		require.NoError(t, err, "query %q must not error", query)
+	}
+
+	// A word that doubles as FTS5 syntax is still searchable as plain text.
+	found, err := s.Search("NEAR", 10)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, "AND OR NEAR", found[0].Name)
+}
+
+func TestStoreSearchEmptyQueryMatchesNothing(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Create(sampleRestaurant())
+	require.NoError(t, err)
+
+	for _, query := range []string{"", "   ", "\t\n"} {
+		results, err := s.Search(query, 10)
+		require.NoError(t, err)
+		assert.Empty(t, results, "query %q must match nothing", query)
+	}
+}
+
+func TestStoreSearchBackfillsPreMigrationRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+
+	legacy, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = legacy.Exec(`
+		CREATE TABLE restaurants (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			stars INTEGER NOT NULL,
+			address TEXT NOT NULL,
+			chef TEXT NOT NULL,
+			state TEXT NOT NULL,
+			website TEXT NOT NULL,
+			info TEXT NOT NULL
+		);
+		INSERT INTO restaurants (name, stars, address, chef, state, website, info)
+		VALUES ('Old Place', 1, '1 Old St', 'Old Chef', 'IL', 'https://old.example', 'Legacy row');
+	`)
+	require.NoError(t, err)
+	require.NoError(t, legacy.Close())
+
+	s, err := Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	backfilled, err := s.Search("Legacy", 10)
+	require.NoError(t, err)
+	require.Len(t, backfilled, 1, "rows that predate the migration must be backfilled into the index")
+	assert.Equal(t, "Old Place", backfilled[0].Name)
+
+	_, err = s.Create(Restaurant{Name: "New Place", Address: "a", Chef: "c"})
+	require.NoError(t, err)
+	fresh, err := s.Search("New", 10)
+	require.NoError(t, err)
+	require.Len(t, fresh, 1, "writes after migration must stay indexed via triggers")
 }
