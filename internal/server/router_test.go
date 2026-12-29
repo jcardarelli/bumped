@@ -256,3 +256,30 @@ func TestExplicitEmptyListClearsStoredList(t *testing.T) {
 	require.NoError(t, database.QueryRow("SELECT staff FROM restaurants WHERE id = 1").Scan(&staff))
 	assert.Equal(t, "", staff)
 }
+
+func TestRestaurantDetailPageShowsDetailFields(t *testing.T) {
+	router, _ := newTestRouter(t)
+
+	body := []byte(`{"name":"Detail Cafe","stars":2,"address":"9 Elm St","chef":"Chef Lin","hours":"Tue-Sun 5-10pm","staff":["Alice","Bob"],"photos":["room.jpg"],"menus":["dinner.pdf"]}`)
+	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurant/1", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	page := writer.Body.String()
+	assert.Contains(t, page, "Tue-Sun 5-10pm")
+	assert.Contains(t, page, "Alice")
+	assert.Contains(t, page, "Bob")
+	assert.Contains(t, page, "room.jpg")
+	assert.Contains(t, page, "dinner.pdf")
+
+	// Restaurants without the detail fields should not render their sections.
+	plain := createTestRestaurant(t, router)
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d", plain.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	page = writer.Body.String()
+	assert.NotContains(t, page, "<h2>Hours</h2>")
+	assert.NotContains(t, page, "<h2>Staff</h2>")
+	assert.NotContains(t, page, "<h2>Photos</h2>")
+	assert.NotContains(t, page, "<h2>Menus</h2>")
+}
