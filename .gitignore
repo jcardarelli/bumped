@@ -1,6 +1,15 @@
-nocodb/restaurants.db
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 /bumped
 /bumped.exe
+/coverage.out
+*.test
 /vendor/
 /node_modules/
 /.pi/
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
