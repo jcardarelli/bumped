@@ -53,3 +53,7 @@ Container build settings live in `.ko.yaml`.
 * `POST /api/v1/restaurant/create` — create; accepts form fields or JSON (`name`, `stars` 0–3, `address`, `chef`, plus optional `state`, `website`, `info`)
 * `PATCH /api/v1/restaurant/update/:id` — partial update using URL `:id`; accepts the same fields or legacy `update*` form fields
 * `DELETE /api/v1/restaurant/delete/:id` — delete by ID
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing, and pull request guidelines. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
