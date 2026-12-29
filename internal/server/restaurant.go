@@ -51,3 +51,17 @@ func scanRestaurant(scanner rowScanner) (Restaurant, error) {
 	}
 	return r, nil
 }
+
+// encodeListField encodes a list field for storage. Absent or empty lists are
+// stored as an empty string to match the empty-string defaults in the schema,
+// instead of json.Marshal's "null" for nil slices.
+func encodeListField(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
