@@ -55,11 +55,8 @@ docker run -p 8083:8083 -v bumped-data:/data -e GIN_MODE=release -e DB=/data/res
 Container build settings live in `.ko.yaml`.
 
 ## API
-* `GET /api/v1/restaurants` — HTML list with inline update/delete controls
-* `GET /api/v1/restaurant/:id` — HTML detail page
-* `POST /api/v1/restaurant/create` — create; accepts form fields or JSON (`name`, `stars` 0–3, `address`, `chef`, plus optional `state`, `website`, `info`, `hours`, `staff`, `photos`, `menus`; `staff`, `photos`, and `menus` accept repeated form values or JSON arrays)
-* `PATCH /api/v1/restaurant/update/:id` — partial update using URL `:id`; accepts the same fields or legacy `update*` form fields
-* `DELETE /api/v1/restaurant/delete/:id` — delete by ID
+
+The API is documented as an [OpenAPI 3.0 specification](openapi.yaml) — endpoints, request bodies (JSON or form), and error responses. Load it in any OpenAPI tool (Swagger Editor, Postman, `redocly preview-docs openapi.yaml`) for interactive docs.
 
 ## Contributing and security
 
