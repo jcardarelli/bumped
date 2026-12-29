@@ -59,6 +59,11 @@ func TestStoreCRUDRoundTrip(t *testing.T) {
 	assert.Equal(t, 1, updated.Stars)
 	assert.Equal(t, "Joe's Pizza", updated.Name)
 
+	// Update returns the row as persisted, not a computed approximation.
+	reloaded, err := s.Get(created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, reloaded, updated)
+
 	// Updating a missing restaurant reports ErrNotFound rather than writing.
 	_, err = s.Update(created.ID+1000, Patch{Stars: ptr(2)})
 	assert.ErrorIs(t, err, ErrNotFound)

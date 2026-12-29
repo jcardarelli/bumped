@@ -5,6 +5,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -209,12 +210,23 @@ func (p Patch) IsEmpty() bool {
 
 // Update applies a partial patch to the restaurant and returns the full
 // updated row. Values in the patch are written as-is; callers validate and
-// normalize before building the patch. Returns ErrNotFound when the ID does
-// not exist.
+// normalize before building the patch. The read-modify-write runs in a single
+// transaction, the UPDATE result is checked, and the row is reloaded before
+// commit, so a concurrent delete cannot be silently ignored and callers always
+// see the persisted state. Returns ErrNotFound when the ID does not exist.
 func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
-	current, err := s.Get(id)
+	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
-		return current, err
+		return Restaurant{}, err
+	}
+	defer tx.Rollback()
+
+	current, err := ScanRestaurant(tx.QueryRow("SELECT "+Columns+" FROM restaurants WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Restaurant{}, ErrNotFound
+	}
+	if err != nil {
+		return Restaurant{}, err
 	}
 	if patch.Name != nil {
 		current.Name = *patch.Name
@@ -250,7 +262,7 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 		current.Menus = *patch.Menus
 	}
 
-	_, err = s.db.Exec(
+	result, err := tx.Exec(
 		`UPDATE restaurants
 		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?
 		 WHERE id = ?`,
@@ -258,9 +270,25 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 		EncodeListField(current.Staff), EncodeListField(current.Photos), EncodeListField(current.Menus), current.ID,
 	)
 	if err != nil {
-		return current, err
+		return Restaurant{}, err
 	}
-	return current, nil
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return Restaurant{}, err
+	}
+	if rowsAffected == 0 {
+		// The row disappeared between the read and the write above.
+		return Restaurant{}, ErrNotFound
+	}
+
+	updated, err := ScanRestaurant(tx.QueryRow("SELECT "+Columns+" FROM restaurants WHERE id = ?", id))
+	if err != nil {
+		return Restaurant{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Restaurant{}, err
+	}
+	return updated, nil
 }
 
 // Delete removes a restaurant by ID, returning ErrNotFound when nothing was
