@@ -11,15 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func newTestRouter(t *testing.T) (*gin.Engine, *store.Store) {
+func newTestRouter(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 
 	restaurantStore, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

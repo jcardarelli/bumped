@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
 
 	"github.com/jcardarelli/bumped/internal/server"
@@ -25,7 +26,7 @@ func main() {
 		log.Fatal("Error setting up router:", err)
 	}
 
-	if err := router.Run("0.0.0.0:8083"); err != nil {
-		log.Fatal("Error starting Gin server:", err)
+	if err := http.ListenAndServe("0.0.0.0:8083", router); err != nil {
+		log.Fatal("Error starting HTTP server:", err)
 	}
 }

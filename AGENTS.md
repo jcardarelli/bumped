@@ -1,11 +1,11 @@
 # Bumped
 
-Go 1.27 Gin API backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
+Go 1.27 API (standard-library `net/http`) backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
 
 ## Project Architecture
 
 - **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).
-- **Routing**: Routes are defined in `NewRouter(restaurantStore)` in `internal/server/router.go`, shared by `main()` and tests.
+- **Routing**: Routes are declared once in the route table in `internal/server/router.go` (`restaurantHandler.routes`) and registered by `NewRouter(restaurantStore)`; `main()`, the tests, and the OpenAPI sync test all consume that single table (stdlib `ServeMux` cannot enumerate registered routes).
 - **Shared Data Layer**: `internal/store` owns the `Restaurant` model, the SQLite queries, row scanning, list-field encoding, and migration bootstrapping (`store.Open`). Both `internal/server` (HTTP) and `cmd/bumped-cli` consume it; schema- and query-level changes belong there once, never duplicated in a handler or command.
 - **Templates**: HTML templates are located in `internal/server/templates/` and embedded into the binary via `go:embed` (`templateFiles` in `internal/server/templates.go`), so the binary does not depend on the working directory.
 - **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
@@ -73,5 +73,5 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **Error Handling**: 
     - Use `log.Println` for request-level errors to avoid crashing the server.
     - Avoid `log.Fatal` or `panic` inside HTTP handlers unless you intend to shut down the entire application.
-- **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Container images are built with `ko` (`.ko.yaml`); pass `DB` and `GIN_MODE=release` at runtime.
+- **Deployment**: The server listens on `0.0.0.0:8083`. Health check route: `/ping`. Container images are built with `ko` (`.ko.yaml`); pass `DB` at runtime.
 - **Shell Scripts**: Always follow the [Google shell style guide](https://google.github.io/styleguide/shellguide.html): `#!/bin/bash`, two-space indent, `"${var}"` expansions, `[[ ]]` tests, `$(...)` substitution, errors to stderr. Exception: skip the guide's verbose function-header comment blocks (Description/Globals/Arguments/Outputs/Returns) — keep function comments brief.

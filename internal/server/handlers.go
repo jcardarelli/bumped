@@ -2,73 +2,92 @@ package server
 
 import (
 	"errors"
+	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/jcardarelli/bumped/internal/store"
 )
 
 type restaurantHandler struct {
-	store *store.Store
+	store     *store.Store
+	templates *template.Template
 }
 
-func (h *restaurantHandler) getRestaurantsHTML(c *gin.Context) {
+// ping answers the /ping health check.
+func (h *restaurantHandler) ping(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprint(w, "pong")
+}
+
+// redirectToRestaurantList sends browsers from the bare root to the HTML list
+// page. The "/" ServeMux pattern is a subtree catch-all, so any other
+// unmatched GET path is rejected as 404 to preserve the previous behavior.
+func (h *restaurantHandler) redirectToRestaurantList(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, "/api/v1/restaurants", http.StatusFound)
+}
+
+func (h *restaurantHandler) getRestaurantsHTML(w http.ResponseWriter, r *http.Request) {
 	restaurants, err := h.store.List("")
 	if err != nil {
 		log.Println("Error retrieving restaurants:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	c.HTML(http.StatusOK, "templates/restaurants.tmpl", gin.H{
+	h.render(w, http.StatusOK, "templates/restaurants.tmpl", map[string]any{
 		"title":       "Restaurants List",
 		"restaurants": restaurants,
 	})
 }
 
-func (h *restaurantHandler) getRestaurantByIDHTML(c *gin.Context) {
-	id, err := parseID(c.Param("id"))
+func (h *restaurantHandler) getRestaurantByIDHTML(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	restaurant, err := h.store.Get(id)
 	if errors.Is(err, store.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		writeJSONError(w, http.StatusNotFound, "Restaurant not found")
 		return
 	}
 	if err != nil {
 		log.Println("Error retrieving restaurant:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	c.HTML(http.StatusOK, "templates/restaurant.tmpl", restaurant)
+	h.render(w, http.StatusOK, "templates/restaurant.tmpl", restaurant)
 }
 
-func (h *restaurantHandler) createRestaurant(c *gin.Context) {
-	fields, err := parseRestaurantFields(c)
+func (h *restaurantHandler) createRestaurant(w http.ResponseWriter, r *http.Request) {
+	fields, err := parseRestaurantFields(w, r)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	name, err := requiredValue(fields.Name, "name")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	address, err := requiredValue(fields.Address, "address")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	chef, err := requiredValue(fields.Chef, "chef")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -76,7 +95,7 @@ func (h *restaurantHandler) createRestaurant(c *gin.Context) {
 	if fields.Stars != nil {
 		stars, err = validateStars(*fields.Stars)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
@@ -96,34 +115,34 @@ func (h *restaurantHandler) createRestaurant(c *gin.Context) {
 	})
 	if err != nil {
 		log.Println("Error inserting into database:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	c.JSON(http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, created)
 }
 
-func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
-	id, err := parseID(c.Param("id"))
+func (h *restaurantHandler) updateRestaurant(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	fields, err := parseRestaurantFields(c)
+	fields, err := parseRestaurantFields(w, r)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	// Confirm the restaurant exists before validating fields so a bad ID
 	// reports 404 rather than 400, matching the historical handler order.
 	if _, err := h.store.Get(id); errors.Is(err, store.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		writeJSONError(w, http.StatusNotFound, "Restaurant not found")
 		return
 	} else if err != nil {
 		log.Println("Error querying existing restaurant:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
@@ -131,7 +150,7 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 	if fields.Name != nil {
 		var value string
 		if value, err = requiredValue(fields.Name, "name"); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		patch.Name = &value
@@ -139,7 +158,7 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 	if fields.Stars != nil {
 		var value int
 		if value, err = validateStars(*fields.Stars); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		patch.Stars = &value
@@ -147,7 +166,7 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 	if fields.Address != nil {
 		var value string
 		if value, err = requiredValue(fields.Address, "address"); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		patch.Address = &value
@@ -155,7 +174,7 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 	if fields.Chef != nil {
 		var value string
 		if value, err = requiredValue(fields.Chef, "chef"); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		patch.Chef = &value
@@ -188,41 +207,41 @@ func (h *restaurantHandler) updateRestaurant(c *gin.Context) {
 
 	updated, err := h.store.Update(id, patch)
 	if errors.Is(err, store.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		writeJSONError(w, http.StatusNotFound, "Restaurant not found")
 		return
 	}
 	if err != nil {
 		log.Println("Error updating restaurant:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	if c.GetHeader("HX-Request") == "true" {
-		c.HTML(http.StatusOK, "restaurantRow", updated)
+	if r.Header.Get("HX-Request") == "true" {
+		h.render(w, http.StatusOK, "restaurantRow", updated)
 		return
 	}
-	c.JSON(http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, updated)
 }
 
-func (h *restaurantHandler) deleteRestaurant(c *gin.Context) {
-	id, err := parseID(c.Param("id"))
+func (h *restaurantHandler) deleteRestaurant(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	if err := h.store.Delete(id); errors.Is(err, store.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Restaurant not found"})
+		writeJSONError(w, http.StatusNotFound, "Restaurant not found")
 		return
 	} else if err != nil {
 		log.Println("Error deleting restaurant:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal Server Error"})
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	if c.GetHeader("HX-Request") == "true" {
-		c.Status(http.StatusOK)
+	if r.Header.Get("HX-Request") == "true" {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
-	c.HTML(http.StatusOK, "templates/deleted.tmpl", gin.H{"deletedText": "Deleted"})
+	h.render(w, http.StatusOK, "templates/deleted.tmpl", map[string]any{"deletedText": "Deleted"})
 }

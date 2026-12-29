@@ -3,28 +3,12 @@ package server
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 )
-
-// openAPIMethods are the path-item keys that name an HTTP operation in an
-// OpenAPI document; other keys (parameters, summary, ...) are ignored.
-var openAPIMethods = map[string]bool{
-	"get": true, "put": true, "post": true, "delete": true,
-	"options": true, "head": true, "patch": true, "trace": true,
-}
-
-var ginParamRegexp = regexp.MustCompile(`:([A-Za-z0-9_]+)`)
-
-// ginPathToOpenAPI converts a Gin route path ("/restaurant/:id") to the
-// OpenAPI path templating style ("/restaurant/{id}").
-func ginPathToOpenAPI(ginPath string) string {
-	return ginParamRegexp.ReplaceAllString(ginPath, "{$1}")
-}
 
 // readOpenAPISpec loads the specification from the repository root.
 func readOpenAPISpec(t *testing.T) []byte {
@@ -34,13 +18,18 @@ func readOpenAPISpec(t *testing.T) []byte {
 	return data
 }
 
+// openAPIMethods are the path-item keys that name an HTTP operation in an
+// OpenAPI document; other keys (parameters, summary, ...) are ignored.
+var openAPIMethods = map[string]bool{
+	"get": true, "put": true, "post": true, "delete": true,
+	"options": true, "head": true, "patch": true, "trace": true,
+}
+
 // TestOpenAPISpecMatchesRoutes keeps openapi.yaml honest: every route the
 // router serves must be documented, and the spec must not document routes the
 // router does not serve. When this test fails, update ../../openapi.yaml in
 // the same change as the route modification.
 func TestOpenAPISpecMatchesRoutes(t *testing.T) {
-	router, _ := newTestRouter(t)
-
 	var spec struct {
 		OpenAPI string `yaml:"openapi"`
 		Info    struct {
@@ -67,9 +56,12 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	}
 	require.NotEmpty(t, specOperations, "openapi.yaml documents no operations")
 
+	// The route table is the single source of truth for both NewRouter
+	// registration and this test; the standard library's ServeMux cannot
+	// enumerate registered routes the way gin.Engine.Routes could.
 	routerOperations := make(map[string]bool)
-	for _, route := range router.Routes() {
-		routerOperations[route.Method+" "+ginPathToOpenAPI(route.Path)] = true
+	for _, rt := range (&restaurantHandler{}).routes() {
+		routerOperations[rt.method+" "+rt.pattern] = true
 	}
 
 	for operation := range routerOperations {
