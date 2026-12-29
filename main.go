@@ -125,7 +125,60 @@ func openDatabase(path string) (*sql.DB, error) {
 		database.Close()
 		return nil, err
 	}
+	if err := migrateRestaurantSchema(database); err != nil {
+		database.Close()
+		return nil, err
+	}
 	return database, nil
+}
+
+// migrateRestaurantSchema adds columns introduced after the initial schema to
+// databases created by older versions of the app.
+func migrateRestaurantSchema(database *sql.DB) error {
+	rows, err := database.Query("PRAGMA table_info(restaurants)")
+	if err != nil {
+		return err
+	}
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			columnTyp string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &columnTyp, &notNull, &dfltValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	additions := []struct {
+		name string
+		ddl  string
+	}{
+		{"hours", "ALTER TABLE restaurants ADD COLUMN hours TEXT NOT NULL DEFAULT ''"},
+		{"staff", "ALTER TABLE restaurants ADD COLUMN staff TEXT NOT NULL DEFAULT ''"},
+		{"photos", "ALTER TABLE restaurants ADD COLUMN photos TEXT NOT NULL DEFAULT ''"},
+		{"menus", "ALTER TABLE restaurants ADD COLUMN menus TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, addition := range additions {
+		if columns[addition.name] {
+			continue
+		}
+		if _, err := database.Exec(addition.ddl); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type restaurantHandler struct {
@@ -229,23 +282,24 @@ func optionalValue(field *string) string {
 
 func scanRestaurant(scanner rowScanner) (Restaurant, error) {
 	var r Restaurant
-	var staff, photos, menus string
-	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &r.Hours, &staff, &photos, &menus)
+	var hours, staff, photos, menus sql.NullString
+	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &hours, &staff, &photos, &menus)
 	if err != nil {
 		return r, err
 	}
-	if staff != "" {
-		if err := json.Unmarshal([]byte(staff), &r.Staff); err != nil {
+	r.Hours = hours.String
+	if staff.String != "" {
+		if err := json.Unmarshal([]byte(staff.String), &r.Staff); err != nil {
 			return r, err
 		}
 	}
-	if photos != "" {
-		if err := json.Unmarshal([]byte(photos), &r.Photos); err != nil {
+	if photos.String != "" {
+		if err := json.Unmarshal([]byte(photos.String), &r.Photos); err != nil {
 			return r, err
 		}
 	}
-	if menus != "" {
-		if err := json.Unmarshal([]byte(menus), &r.Menus); err != nil {
+	if menus.String != "" {
+		if err := json.Unmarshal([]byte(menus.String), &r.Menus); err != nil {
 			return r, err
 		}
 	}
