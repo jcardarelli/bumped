@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jcardarelli/bumped/internal/server"
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -45,7 +45,7 @@ func newCreateCmd(opts *rootOptions) *cobra.Command {
 				return err
 			}
 
-			restaurant := server.Restaurant{
+			restaurant := store.Restaurant{
 				Name:    cleanName,
 				Stars:   stars,
 				Address: cleanAddress,
@@ -59,7 +59,7 @@ func newCreateCmd(opts *rootOptions) *cobra.Command {
 				Menus:   menus,
 			}
 
-			created, err := opts.store.create(restaurant)
+			created, err := opts.store.Create(restaurant)
 			if err != nil {
 				return fmt.Errorf("creating restaurant: %w", err)
 			}

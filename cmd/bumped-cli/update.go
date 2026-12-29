@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -37,70 +38,70 @@ func newUpdateCmd(opts *rootOptions) *cobra.Command {
 			}
 
 			flags := cmd.Flags()
-			patch := restaurantPatch{}
+			patch := store.Patch{}
 			if flags.Changed("name") {
 				value, err := requiredValue(name, "name")
 				if err != nil {
 					return err
 				}
-				patch.name = &value
+				patch.Name = &value
 			}
 			if flags.Changed("stars") {
 				value, err := validateStars(stars)
 				if err != nil {
 					return err
 				}
-				patch.stars = &value
+				patch.Stars = &value
 			}
 			if flags.Changed("address") {
 				value, err := requiredValue(address, "address")
 				if err != nil {
 					return err
 				}
-				patch.address = &value
+				patch.Address = &value
 			}
 			if flags.Changed("chef") {
 				value, err := requiredValue(chef, "chef")
 				if err != nil {
 					return err
 				}
-				patch.chef = &value
+				patch.Chef = &value
 			}
 			if flags.Changed("state") {
 				value := strings.TrimSpace(state)
-				patch.state = &value
+				patch.State = &value
 			}
 			if flags.Changed("website") {
 				value := strings.TrimSpace(website)
-				patch.website = &value
+				patch.Website = &value
 			}
 			if flags.Changed("info") {
 				value := strings.TrimSpace(info)
-				patch.info = &value
+				patch.Info = &value
 			}
 			if flags.Changed("hours") {
 				value := strings.TrimSpace(hours)
-				patch.hours = &value
+				patch.Hours = &value
 			}
 			if flags.Changed("staff") {
 				value := staff
-				patch.staff = &value
+				patch.Staff = &value
 			}
 			if flags.Changed("photos") {
 				value := photos
-				patch.photos = &value
+				patch.Photos = &value
 			}
 			if flags.Changed("menus") {
 				value := menus
-				patch.menus = &value
+				patch.Menus = &value
 			}
 
-			if patch.isEmpty() {
+			if patch.IsEmpty() {
 				return errors.New("no fields to update: pass at least one field flag (for example --name or --stars)")
 			}
 
-			updated, err := opts.store.update(id, patch)
-			if errors.Is(err, errNotFound) {
+			updated, err := opts.store.Update(id, patch)
+			if errors.Is(err, store.ErrNotFound) {
 				return fmt.Errorf("restaurant #%d not found", id)
 			}
 			if err != nil {

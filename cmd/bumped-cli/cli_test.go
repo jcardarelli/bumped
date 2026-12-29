@@ -3,23 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/jcardarelli/bumped/internal/server"
+	"github.com/jcardarelli/bumped/internal/store"
 )
-
-func newTestStore(t *testing.T) *store {
-	t.Helper()
-	s, err := openStore(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("openStore: %v", err)
-	}
-	t.Cleanup(func() { _ = s.close() })
-	return s
-}
 
 // runCLI executes the CLI in-process and returns its stdout along with the
 // error (if any) from the command chain.
@@ -36,13 +25,13 @@ func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
 
 	err := root.Execute()
 	if opts.store != nil {
-		_ = opts.store.close()
+		_ = opts.store.Close()
 	}
 	return out.String(), err
 }
 
-func sampleRestaurant() server.Restaurant {
-	return server.Restaurant{
+func sampleRestaurant() store.Restaurant {
+	return store.Restaurant{
 		Name:    "Joe's Pizza",
 		Stars:   3,
 		Address: "123 Main St",
@@ -52,89 +41,6 @@ func sampleRestaurant() server.Restaurant {
 		Info:    "cash only",
 		Hours:   "9AM-9PM",
 		Staff:   []string{"Joe", "Mario"},
-	}
-}
-
-func TestStoreCRUDRoundTrip(t *testing.T) {
-	s := newTestStore(t)
-
-	created, err := s.create(sampleRestaurant())
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if created.ID <= 0 {
-		t.Fatalf("expected positive ID, got %d", created.ID)
-	}
-	if len(created.Staff) != 2 {
-		t.Fatalf("expected staff round trip, got %v", created.Staff)
-	}
-
-	got, err := s.get(created.ID)
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	want := sampleRestaurant()
-	want.ID = created.ID
-	if got.Name != want.Name || got.Stars != want.Stars || got.Address != want.Address ||
-		got.Chef != want.Chef || got.State != want.State || got.Website != want.Website ||
-		got.Info != want.Info || got.Hours != want.Hours {
-		t.Fatalf("scalar fields mismatch: %+v", got)
-	}
-	if strings.Join(got.Staff, ",") != "Joe,Mario" {
-		t.Fatalf("staff mismatch: %v", got.Staff)
-	}
-
-	updated, err := s.update(created.ID, restaurantPatch{stars: ptr(1)})
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if updated.Stars != 1 || updated.Name != want.Name {
-		t.Fatalf("partial update mismatch: %+v", updated)
-	}
-
-	if err := s.delete(created.ID); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if _, err := s.get(created.ID); !errors.Is(err, errNotFound) {
-		t.Fatalf("expected errNotFound after delete, got %v", err)
-	}
-	if err := s.delete(created.ID); !errors.Is(err, errNotFound) {
-		t.Fatalf("expected errNotFound deleting twice, got %v", err)
-	}
-}
-
-func TestStoreListStateFilter(t *testing.T) {
-	s := newTestStore(t)
-
-	for _, r := range []server.Restaurant{
-		{Name: "A", Address: "x", Chef: "c", State: "NY"},
-		{Name: "B", Address: "x", Chef: "c", State: "CA"},
-		{Name: "C", Address: "x", Chef: "c", State: "NY"},
-	} {
-		if _, err := s.create(r); err != nil {
-			t.Fatalf("create: %v", err)
-		}
-	}
-
-	all, err := s.list("")
-	if err != nil {
-		t.Fatalf("list all: %v", err)
-	}
-	if len(all) != 3 {
-		t.Fatalf("expected 3 restaurants, got %d", len(all))
-	}
-
-	ny, err := s.list("NY")
-	if err != nil {
-		t.Fatalf("list NY: %v", err)
-	}
-	if len(ny) != 2 {
-		t.Fatalf("expected 2 NY restaurants, got %d", len(ny))
-	}
-	for _, r := range ny {
-		if r.State != "NY" {
-			t.Fatalf("unexpected state in filtered results: %+v", r)
-		}
 	}
 }
 
@@ -174,17 +80,8 @@ func TestRequiredValue(t *testing.T) {
 	}
 }
 
-func TestEncodeListField(t *testing.T) {
-	if got := encodeListField(nil); got != "" {
-		t.Errorf("nil list should encode as empty string, got %q", got)
-	}
-	if got := encodeListField([]string{"a", "b"}); got != `["a","b"]` {
-		t.Errorf("unexpected encoding: %q", got)
-	}
-}
-
 func TestJSONReadyNormalizesNilSlices(t *testing.T) {
-	data, err := json.Marshal(jsonReady(server.Restaurant{Name: "x"}))
+	data, err := json.Marshal(jsonReady(store.Restaurant{Name: "x"}))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -195,7 +92,7 @@ func TestJSONReadyNormalizesNilSlices(t *testing.T) {
 
 func TestWriteRestaurantsTable(t *testing.T) {
 	var buf bytes.Buffer
-	restaurants := []server.Restaurant{
+	restaurants := []store.Restaurant{
 		{ID: 1, Name: "Joe's Pizza", Stars: 3, State: "NY", Chef: "Joe"},
 		{ID: 2, Name: "Maria's Bistro", Stars: 2, State: "CA", Chef: "Maria"},
 	}
@@ -234,7 +131,7 @@ func TestCLICreateListShowUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	var created server.Restaurant
+	var created store.Restaurant
 	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
 		t.Fatalf("create JSON output invalid: %v\n%s", err, stdout)
 	}
@@ -246,7 +143,7 @@ func TestCLICreateListShowUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	var listed []server.Restaurant
+	var listed []store.Restaurant
 	if err := json.Unmarshal([]byte(stdout), &listed); err != nil {
 		t.Fatalf("list JSON output invalid: %v\n%s", err, stdout)
 	}
@@ -258,7 +155,7 @@ func TestCLICreateListShowUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("show: %v", err)
 	}
-	var shown server.Restaurant
+	var shown store.Restaurant
 	if err := json.Unmarshal([]byte(stdout), &shown); err != nil {
 		t.Fatalf("show JSON output invalid: %v\n%s", err, stdout)
 	}
@@ -270,7 +167,7 @@ func TestCLICreateListShowUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	var updated server.Restaurant
+	var updated store.Restaurant
 	if err := json.Unmarshal([]byte(stdout), &updated); err != nil {
 		t.Fatalf("update JSON output invalid: %v\n%s", err, stdout)
 	}
@@ -372,8 +269,4 @@ func TestCLIDatabaseResolution(t *testing.T) {
 	if _, err := runCLI(t, "", "list"); err == nil {
 		t.Fatal("expected error when no database is specified")
 	}
-}
-
-func ptr[T any](v T) *T {
-	return &v
 }

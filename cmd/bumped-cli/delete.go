@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -27,8 +28,8 @@ func newDeleteCmd(opts *rootOptions) *cobra.Command {
 			out := cmd.OutOrStdout()
 
 			if !force {
-				restaurant, err := opts.store.get(id)
-				if errors.Is(err, errNotFound) {
+				restaurant, err := opts.store.Get(id)
+				if errors.Is(err, store.ErrNotFound) {
 					return fmt.Errorf("restaurant #%d not found", id)
 				}
 				if err != nil {
@@ -46,8 +47,8 @@ func newDeleteCmd(opts *rootOptions) *cobra.Command {
 				}
 			}
 
-			if err := opts.store.delete(id); err != nil {
-				if errors.Is(err, errNotFound) {
+			if err := opts.store.Delete(id); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
 					return fmt.Errorf("restaurant #%d not found", id)
 				}
 				return fmt.Errorf("deleting restaurant: %w", err)

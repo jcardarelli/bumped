@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -21,8 +22,8 @@ func newShowCmd(opts *rootOptions) *cobra.Command {
 				return err
 			}
 
-			restaurant, err := opts.store.get(id)
-			if errors.Is(err, errNotFound) {
+			restaurant, err := opts.store.Get(id)
+			if errors.Is(err, store.ErrNotFound) {
 				return fmt.Errorf("restaurant #%d not found", id)
 			}
 			if err != nil {
