@@ -15,7 +15,7 @@ Work top to bottom; each step names the file that owns it.
    - Add `Phone string` with a `json:"phone"` tag to `Restaurant`.
    - Append `phone` to the `restaurantColumns` constant; the `scanner.Scan(...)` argument order in `scanRestaurant` must match that list exactly.
 2. **Migration** — `migrations/`
-   - Run `scripts/new_migration.sh add_phone_column` (relative to this skill directory) to scaffold the next sequential goose file.
+   - Run `scripts/new_migration.sh add_phone_column` (relative to this skill directory) to scaffold the next sequential goose file. It follows the repo's shell style convention (Google shell style; see **Shell Scripts** in `AGENTS.md`) — match it if you extend the script.
    - Up: `ALTER TABLE restaurants ADD COLUMN phone TEXT NOT NULL DEFAULT '';`
    - Down: `ALTER TABLE restaurants DROP COLUMN phone;`
    - New `*.sql` files are embedded automatically (`//go:embed *.sql` in `migrations/embed.go`); no registration step. For conditional or backfill logic, follow the Go-migration pattern of `00002_ensure_restaurant_detail_columns.go` instead.
