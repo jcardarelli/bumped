@@ -53,7 +53,10 @@ export interface paths {
         };
         /**
          * List restaurants
-         * @description HTML list page with inline update/delete controls.
+         * @description HTML list page with inline update/delete controls by default. When
+         *     the Accept header prefers `application/json` over `text/html` (and
+         *     does not list `text/html` at all), the same data is returned as a
+         *     JSON array of Restaurant objects instead.
          */
         get: operations["listRestaurants"];
         put?: never;
@@ -99,7 +102,10 @@ export interface paths {
         };
         /**
          * Show a restaurant
-         * @description HTML detail page for a single restaurant.
+         * @description HTML detail page for a single restaurant by default. When the Accept
+         *     header prefers `application/json` over `text/html` (and does not
+         *     list `text/html` at all), the Restaurant object is returned as JSON.
+         *     Collected data stays on its own subresources in either representation.
          */
         get: operations["getRestaurant"];
         put?: never;
@@ -725,13 +731,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description HTML list of all restaurants, ordered by id */
+            /** @description All restaurants, ordered by id, as an HTML page or JSON array depending on Accept */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["Restaurant"][];
                 };
             };
             500: components["responses"]["InternalError"];
@@ -785,13 +792,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description HTML detail page */
+            /** @description The restaurant as an HTML page or JSON object depending on Accept */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["Restaurant"];
                 };
             };
             400: components["responses"]["BadRequest"];
