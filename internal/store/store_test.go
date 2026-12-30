@@ -200,6 +200,55 @@ func TestStoreSearchFindsRestaurantsAcrossFields(t *testing.T) {
 	require.Len(t, upper, 1)
 }
 
+// TestStoreSearchFallsBackToSubstringMatching covers the fuzzy fallback:
+// queries FTS5 cannot match as whole tokens still find rows via a LIKE scan
+// of search_text, with wildcard characters treated literally.
+func TestStoreSearchFallsBackToSubstringMatching(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Create(sampleRestaurant()) // Joe's Pizza; staff Mario; info cash only
+	require.NoError(t, err)
+	_, err = s.Create(Restaurant{
+		Name: "Osteria delle Alpi", Address: "Via Roma 12, Torino", Chef: "Marta Rossi",
+	})
+	require.NoError(t, err)
+
+	// Partial terms that are not standalone FTS tokens.
+	byInfix, err := s.Search("izza", 10)
+	require.NoError(t, err)
+	require.Len(t, byInfix, 1)
+	assert.Equal(t, "Joe's Pizza", byInfix[0].Name)
+
+	partial, err := s.Search("alpi", 10)
+	require.NoError(t, err)
+	require.Len(t, partial, 1)
+	assert.Equal(t, "Osteria delle Alpi", partial[0].Name)
+
+	// The fallback is also case-insensitive and ANDs multiple terms.
+	upper, err := s.Search("STERIA", 10)
+	require.NoError(t, err)
+	require.Len(t, upper, 1)
+	both, err := s.Search("alpi torino", 10)
+	require.NoError(t, err)
+	require.Len(t, both, 1)
+	none, err := s.Search("pizza torino", 10)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	// Exact-token queries never reach the fallback (BM25 path wins).
+	exact, err := s.Search("pizza", 10)
+	require.NoError(t, err)
+	require.Len(t, exact, 1)
+
+	// LIKE metacharacters in user input are literal, not wildcards.
+	percent, err := s.Search("%", 10)
+	require.NoError(t, err)
+	assert.Empty(t, percent)
+	underscore, err := s.Search("_", 10)
+	require.NoError(t, err)
+	assert.Empty(t, underscore)
+}
+
 func TestStoreSearchRanksShorterDocsFirstAndHonorsLimit(t *testing.T) {
 	s := newTestStore(t)
 

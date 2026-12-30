@@ -374,8 +374,10 @@ func (s *Store) Delete(id int) error {
 // Search returns up to limit restaurants whose indexed search document
 // matches the query, best match first (BM25 ranking via the FTS5 index from
 // migration 00003). Terms are combined with AND and matched literally, so
-// user input can never inject FTS query syntax. An empty or whitespace-only
-// query matches nothing. Limits below 1 are clamped to 1.
+// user input can never inject FTS query syntax. When FTS5 recalls nothing
+// (whole-token matching is strict), a substring fallback scans search_text
+// with LIKE so partial terms such as "alp" still find "Alpi". An empty or
+// whitespace-only query matches nothing. Limits below 1 are clamped to 1.
 func (s *Store) Search(query string, limit int) ([]Restaurant, error) {
 	match := buildMatchQuery(query)
 	if match == "" {
@@ -385,6 +387,18 @@ func (s *Store) Search(query string, limit int) ([]Restaurant, error) {
 		limit = 1
 	}
 
+	restaurants, err := s.ftsSearch(match, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(restaurants) > 0 {
+		return restaurants, nil
+	}
+	return s.fuzzySearch(query, limit)
+}
+
+// ftsSearch runs the BM25-ranked FTS5 MATCH query built by buildMatchQuery.
+func (s *Store) ftsSearch(match string, limit int) ([]Restaurant, error) {
 	rows, err := s.db.Query(
 		"SELECT "+Columns+
 			" FROM restaurant_search"+
@@ -399,6 +413,69 @@ func (s *Store) Search(query string, limit int) ([]Restaurant, error) {
 	}
 	defer rows.Close()
 
+	return scanRestaurants(rows)
+}
+
+// fuzzySearch is the substring fallback for queries FTS5 could not match:
+// every whitespace-separated term must appear (case-insensitively, LIKE is
+// ASCII-case-insensitive) somewhere in search_text. Wildcard characters in
+// user terms are escaped so "50%" searches for a literal percent sign.
+// Rows whose name contains a term sort before the rest; ties break by ID.
+func (s *Store) fuzzySearch(query string, limit int) ([]Restaurant, error) {
+	terms := strings.Fields(query)
+	if len(terms) == 0 {
+		return make([]Restaurant, 0), nil
+	}
+	if limit < 1 {
+		limit = 1
+	}
+
+	patterns := make([]string, 0, len(terms))
+	for _, term := range terms {
+		patterns = append(patterns, "%"+escapeLike(term)+"%")
+	}
+
+	where := make([]string, 0, len(terms))
+	for range patterns {
+		where = append(where, "search_text LIKE ? ESCAPE '\\'")
+	}
+	args := make([]any, 0, len(patterns)*2+1)
+	for _, pattern := range patterns {
+		args = append(args, pattern)
+	}
+	// Name-hit preference reuses the same per-term patterns.
+	nameCases := make([]string, 0, len(terms))
+	for range patterns {
+		nameCases = append(nameCases, "name LIKE ?")
+	}
+	for _, pattern := range patterns {
+		args = append(args, pattern)
+	}
+	args = append(args, limit)
+
+	queryStr := "SELECT " + Columns +
+		" FROM restaurants WHERE " + strings.Join(where, " AND ") +
+		" ORDER BY CASE WHEN " + strings.Join(nameCases, " OR ") + " THEN 0 ELSE 1 END, id" +
+		" LIMIT ?"
+	rows, err := s.db.Query(queryStr, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanRestaurants(rows)
+}
+
+// escapeLike escapes the LIKE metacharacters (%, _, and the escape itself)
+// in a user-supplied term. The queries pair this with ESCAPE '\'.
+func escapeLike(term string) string {
+	term = strings.ReplaceAll(term, `\`, `\\`)
+	term = strings.ReplaceAll(term, "%", `\%`)
+	return strings.ReplaceAll(term, "_", `\_`)
+}
+
+// scanRestaurants drains a query result set into Restaurant values.
+func scanRestaurants(rows *sql.Rows) ([]Restaurant, error) {
 	restaurants := make([]Restaurant, 0)
 	for rows.Next() {
 		restaurant, err := ScanRestaurant(rows)
