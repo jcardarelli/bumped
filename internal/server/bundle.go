@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/jcardarelli/bumped/internal/media"
 	"github.com/jcardarelli/bumped/internal/store"
@@ -59,13 +58,21 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 	r.Body = http.MaxBytesReader(w, r.Body, bundleMaxBytes)
 	var payload jsonCollectedDataBundle
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("bundle exceeds the %d byte limit", bundleMaxBytes))
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
+	// Validation deliberately mirrors the single-item endpoints (literal
+	// empty-string checks plus media.CheckURL for URLs) so agents hitting
+	// either path get identical 400 behavior for identical input.
 	bundle := store.CollectedDataBundle{Metadata: payload.Metadata}
 	for i, p := range payload.Photos {
-		if strings.TrimSpace(p.URL) == "" {
+		if p.URL == "" {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("photos[%d]: url is required", i))
 			return
 		}
@@ -76,11 +83,11 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 		bundle.Photos = append(bundle.Photos, store.BundlePhoto{URL: p.URL, Caption: p.Caption, Source: p.Source})
 	}
 	for i, rev := range payload.Reviews {
-		if strings.TrimSpace(rev.Author) == "" {
+		if rev.Author == "" {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("reviews[%d]: author is required", i))
 			return
 		}
-		if strings.TrimSpace(rev.Body) == "" {
+		if rev.Body == "" {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("reviews[%d]: body is required", i))
 			return
 		}
@@ -99,7 +106,7 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 		})
 	}
 	for key := range payload.Metadata {
-		if strings.TrimSpace(key) == "" {
+		if key == "" {
 			writeJSONError(w, http.StatusBadRequest, "metadata keys must not be empty")
 			return
 		}

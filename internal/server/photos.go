@@ -171,6 +171,11 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		if urlStr != "" && path == "" && h.store.MediaDir() != "" {
 			go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
 		}
+	} else if path != "" {
+		// The row already existed and the merge policy keeps the stored
+		// copy, so the file just written belongs to no row: remove it rather
+		// than leak it under MEDIA_DIR.
+		h.store.DeleteMediaFile(path)
 	}
 	writeJSON(w, status, photo)
 }
