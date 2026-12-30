@@ -17,8 +17,8 @@ func wantsJSON(r *http.Request) bool {
 	return strings.Contains(accept, "application/json") && !strings.Contains(accept, "text/html")
 }
 
-// writeJSON serializes payload as a JSON response with the given status. An
-// empty list must never be nil so JSON consumers always see an array.
+// ensureNonNilSlice returns an empty slice in place of nil so JSON
+// consumers always see an array rather than null.
 func ensureNonNilSlice[T any](s []T) []T {
 	if s == nil {
 		return []T{}
