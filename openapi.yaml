@@ -571,6 +571,45 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/restaurant/{id}/collected-data:
+    post:
+      tags: [collected-data]
+      summary: Ingest a bundle of collected data
+      description: |
+        Lands a mixed bundle of photos, reviews, and metadata for one
+        restaurant in a single transaction: either every item is applied or
+        none are. Every item keeps its idempotent per-source semantics —
+        photos dedupe on `(restaurant_id, url)`, reviews on
+        `(restaurant_id, source_url, author)`, metadata upserts on
+        `(restaurant_id, key)` — so re-sending a bundle converges instead
+        of duplicating rows, which makes retried agent ingestion safe.
+        Bundles carry URLs and text only; image file uploads go through the
+        multipart photo endpoint. Photos newly created without a stored copy
+        yet trigger best-effort background downloads when `MEDIA_DIR` is
+        configured. Metadata keys are applied in sorted order.
+      operationId: ingestCollectedData
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollectedDataBundle"
+      responses:
+        "200":
+          description: Bundle applied; reports items created versus already present
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     Id:
@@ -828,6 +867,50 @@ components:
           type: string
           description: UTC timestamp assigned by the database.
           example: "2026-01-15 12:00:00"
+
+    CollectedDataBundle:
+      type: object
+      description: One ingestion bundle for a single restaurant; all sections are optional.
+      properties:
+        photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RestaurantPhotoCreate"
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/RestaurantReviewCreate"
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          description: Key/value pairs upserted by key.
+
+    IngestSummary:
+      type: object
+      description: Outcome of an ingestion bundle, split into newly created rows and pre-existing rows the upsert converged onto.
+      required:
+        - photos_created
+        - photos_existing
+        - reviews_created
+        - reviews_existing
+        - metadata_upserted
+      properties:
+        photos_created:
+          type: integer
+          minimum: 0
+        photos_existing:
+          type: integer
+          minimum: 0
+        reviews_created:
+          type: integer
+          minimum: 0
+        reviews_existing:
+          type: integer
+          minimum: 0
+        metadata_upserted:
+          type: integer
+          minimum: 0
 
     RestaurantPhotoCreate:
       type: object

@@ -405,3 +405,90 @@ func TestReviewIngestIsIdempotentBySource(t *testing.T) {
 	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &reviews))
 	assert.Len(t, reviews, 3)
 }
+
+func TestBatchCollectedDataIngest(t *testing.T) {
+	router, _ := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	// One photo already exists from a prior single-item ingest.
+	existing, _ := json.Marshal(map[string]string{"url": "https://example.com/room.jpg"})
+	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "application/json", existing, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	bundle := map[string]any{
+		"photos": []map[string]string{
+			{"url": "https://example.com/room.jpg", "caption": "repeat"},
+			{"url": "https://example.com/menu.jpg", "caption": "The menu"},
+		},
+		"reviews": []map[string]any{
+			{"author": "Casey Kim", "rating": 4, "body": "Excellent.", "source_url": "https://review.example/r/9"},
+		},
+		"metadata": map[string]string{"parking": "lot after 6pm"},
+	}
+	payload, _ := json.Marshal(bundle)
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", payload, nil)
+	requireStatus(t, writer, http.StatusOK)
+
+	var summary store.IngestSummary
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &summary))
+	assert.Equal(t, store.IngestSummary{PhotosCreated: 1, PhotosExisting: 1, ReviewsCreated: 1, MetadataUpserts: 1}, summary)
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var photos []store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photos))
+	assert.Len(t, photos, 2)
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/metadata", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var metadatas []store.RestaurantMetadata
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &metadatas))
+	require.Len(t, metadatas, 1)
+	assert.Equal(t, "lot after 6pm", metadatas[0].Value)
+
+	// Re-sending the same bundle converges: everything already exists.
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", payload, nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &summary))
+	assert.Equal(t, store.IngestSummary{PhotosExisting: 2, ReviewsExisting: 1, MetadataUpserts: 1}, summary)
+
+	// An empty bundle is a no-op success.
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", []byte(`{}`), nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &summary))
+	assert.Equal(t, store.IngestSummary{}, summary)
+
+	// Unknown restaurant.
+	writer = performRequest(router, http.MethodPost, "/api/v1/restaurant/99999/collected-data", "application/json", payload, nil)
+	requireStatus(t, writer, http.StatusNotFound)
+}
+
+func TestBatchCollectedDataIngestIsAtomic(t *testing.T) {
+	router, _ := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	// A bundle whose second review is invalid must not land its earlier,
+	// valid items: validation failures roll the whole transaction back.
+	bundle, _ := json.Marshal(map[string]any{
+		"photos":  []map[string]string{{"url": "https://example.com/room.jpg"}},
+		"reviews": []map[string]any{{"author": "A", "body": "Fine."}, {"author": "B"}},
+	})
+	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", bundle, nil)
+	requireStatus(t, writer, http.StatusBadRequest)
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var photos []store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photos))
+	assert.Empty(t, photos)
+
+	// Bad item references carry their index; bad URLs and keys are refused too.
+	for _, body := range []string{
+		`{"photos":[{"url":"javascript:alert(1)"}]}`,
+		`{"reviews":[{"author":"A","body":"x","rating":9}]}`,
+		`{"metadata":{"":"orphan"}}`,
+	} {
+		writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", []byte(body), nil)
+		requireStatus(t, writer, http.StatusBadRequest)
+	}
+}

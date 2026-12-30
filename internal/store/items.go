@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/jcardarelli/bumped/internal/media"
@@ -26,6 +27,14 @@ type RestaurantPhoto struct {
 }
 
 const photoColumns = "id, restaurant_id, url, path, caption, source, created_at"
+
+// dbExecutor is implemented by both *sql.DB and *sql.Tx, letting the item
+// queries run against the connection pool or inside a transaction (batch
+// ingest) without duplicating SQL.
+type dbExecutor interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
 
 func scanRestaurantPhoto(scanner RowScanner) (RestaurantPhoto, error) {
 	var photo RestaurantPhoto
@@ -69,9 +78,15 @@ func (s *Store) GetPhoto(id int) (RestaurantPhoto, error) {
 	return photo, err
 }
 
+// FindPhotoByURL loads a photo by its natural key (restaurant_id, url),
+// returning ErrNotFound when absent.
+func (s *Store) FindPhotoByURL(restaurantID int, url string) (RestaurantPhoto, error) {
+	return findPhotoByURL(s.db, restaurantID, url)
+}
+
 // findPhotoByURL loads a photo by its natural key (restaurant_id, url).
-func (s *Store) findPhotoByURL(restaurantID int, url string) (RestaurantPhoto, error) {
-	photo, err := scanRestaurantPhoto(s.db.QueryRow(
+func findPhotoByURL(db dbExecutor, restaurantID int, url string) (RestaurantPhoto, error) {
+	photo, err := scanRestaurantPhoto(db.QueryRow(
 		"SELECT "+photoColumns+" FROM restaurant_photos WHERE restaurant_id = ? AND url = ?",
 		restaurantID, url,
 	))
@@ -87,16 +102,23 @@ func (s *Store) findPhotoByURL(restaurantID int, url string) (RestaurantPhoto, e
 // fields, still-blank fields are filled from the incoming photo, and the
 // existing row is returned with created=false — so a retried agent ingest
 // converges instead of duplicating rows. The partial unique index on
-// (restaurant_id, url) WHERE url <> '' enforces this at the database level.
+// (restaurant_id, url) WHERE url <> ” enforces this at the database level.
 // Photos without a URL have no natural key and always insert; uploading the
 // same bytes twice therefore creates two rows by design.
 func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error) {
+	return s.createPhoto(s.db, photo)
+}
+
+// createPhoto applies the idempotent insert against db, which may be the
+// pool or an open transaction. Every read goes through db so transactional
+// callers observe their own uncommitted writes.
+func (s *Store) createPhoto(db dbExecutor, photo RestaurantPhoto) (RestaurantPhoto, bool, error) {
 	query := `INSERT INTO restaurant_photos (restaurant_id, url, path, caption, source) VALUES (?, ?, ?, ?, ?)`
 	args := []any{photo.RestaurantID, photo.URL, photo.Path, photo.Caption, photo.Source}
 	if strings.TrimSpace(photo.URL) != "" {
 		query += "\nON CONFLICT(restaurant_id, url) WHERE url <> '' DO NOTHING"
 	}
-	result, err := s.db.Exec(query, args...)
+	result, err := db.Exec(query, args...)
 	if err != nil {
 		return RestaurantPhoto{}, false, err
 	}
@@ -105,7 +127,7 @@ func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error
 		return RestaurantPhoto{}, false, err
 	}
 	if affected == 0 {
-		existing, err := s.findPhotoByURL(photo.RestaurantID, photo.URL)
+		existing, err := findPhotoByURL(db, photo.RestaurantID, photo.URL)
 		if err != nil {
 			return RestaurantPhoto{}, false, err
 		}
@@ -119,7 +141,7 @@ func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error
 		if merged.Source == "" {
 			merged.Source = photo.Source
 		}
-		if _, err := s.db.Exec(
+		if _, err := db.Exec(
 			"UPDATE restaurant_photos SET path = ?, caption = ?, source = ? WHERE id = ?",
 			merged.Path, merged.Caption, merged.Source, merged.ID,
 		); err != nil {
@@ -131,7 +153,12 @@ func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error
 	if err != nil {
 		return RestaurantPhoto{}, false, err
 	}
-	stored, err := s.GetPhoto(int(newID))
+	stored, err := scanRestaurantPhoto(db.QueryRow(
+		"SELECT "+photoColumns+" FROM restaurant_photos WHERE id = ?", newID,
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return RestaurantPhoto{}, false, ErrNotFound
+	}
 	return stored, true, err
 }
 
@@ -223,8 +250,8 @@ func (s *Store) ListReviews(restaurantID int) ([]RestaurantReview, error) {
 
 // findReviewBySource loads a review by its natural key (restaurant_id,
 // source_url, author).
-func (s *Store) findReviewBySource(restaurantID int, sourceURL, author string) (RestaurantReview, error) {
-	review, err := scanRestaurantReview(s.db.QueryRow(
+func findReviewBySource(db dbExecutor, restaurantID int, sourceURL, author string) (RestaurantReview, error) {
+	review, err := scanRestaurantReview(db.QueryRow(
 		"SELECT "+reviewColumns+" FROM restaurant_reviews WHERE restaurant_id = ? AND source_url = ? AND author = ?",
 		restaurantID, sourceURL, author,
 	))
@@ -240,15 +267,21 @@ func (s *Store) findReviewBySource(restaurantID int, sourceURL, author string) (
 // its populated fields, still-unrated/unset fields are filled from the
 // incoming review, and the existing row is returned with created=false.
 // The partial unique index on (restaurant_id, source_url, author) WHERE
-// source_url <> '' enforces this at the database level. Reviews without a
+// source_url <> ” enforces this at the database level. Reviews without a
 // source URL have no natural key and always insert.
 func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, error) {
+	return s.createReview(s.db, review)
+}
+
+// createReview applies the idempotent insert against db, which may be the
+// pool or an open transaction; see createPhoto for the shared pattern.
+func (s *Store) createReview(db dbExecutor, review RestaurantReview) (RestaurantReview, bool, error) {
 	query := `INSERT INTO restaurant_reviews (restaurant_id, author, rating, body, source_url) VALUES (?, ?, ?, ?, ?)`
 	args := []any{review.RestaurantID, review.Author, review.Rating, review.Body, review.SourceURL}
 	if strings.TrimSpace(review.SourceURL) != "" {
 		query += "\nON CONFLICT(restaurant_id, source_url, author) WHERE source_url <> '' DO NOTHING"
 	}
-	result, err := s.db.Exec(query, args...)
+	result, err := db.Exec(query, args...)
 	if err != nil {
 		return RestaurantReview{}, false, err
 	}
@@ -257,7 +290,7 @@ func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, e
 		return RestaurantReview{}, false, err
 	}
 	if affected == 0 {
-		existing, err := s.findReviewBySource(review.RestaurantID, review.SourceURL, review.Author)
+		existing, err := findReviewBySource(db, review.RestaurantID, review.SourceURL, review.Author)
 		if err != nil {
 			return RestaurantReview{}, false, err
 		}
@@ -268,7 +301,7 @@ func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, e
 		if merged.Body == "" && review.Body != "" {
 			merged.Body = review.Body
 		}
-		if _, err := s.db.Exec(
+		if _, err := db.Exec(
 			"UPDATE restaurant_reviews SET rating = ?, body = ? WHERE id = ?",
 			merged.Rating, merged.Body, merged.ID,
 		); err != nil {
@@ -280,7 +313,7 @@ func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, e
 	if err != nil {
 		return RestaurantReview{}, false, err
 	}
-	stored, err := scanRestaurantReview(s.db.QueryRow(
+	stored, err := scanRestaurantReview(db.QueryRow(
 		"SELECT "+reviewColumns+" FROM restaurant_reviews WHERE id = ?", newID,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -353,7 +386,11 @@ func (s *Store) ListMetadata(restaurantID int) ([]RestaurantMetadata, error) {
 // UpsertMetadata inserts the key/value pair or replaces the value when the
 // restaurant already has that key, returning the stored row.
 func (s *Store) UpsertMetadata(restaurantID int, key, value string) (RestaurantMetadata, error) {
-	_, err := s.db.Exec(
+	return s.upsertMetadata(s.db, restaurantID, key, value)
+}
+
+func (s *Store) upsertMetadata(db dbExecutor, restaurantID int, key, value string) (RestaurantMetadata, error) {
+	_, err := db.Exec(
 		`INSERT INTO restaurant_metadata (restaurant_id, key, value) VALUES (?, ?, ?)
 		 ON CONFLICT(restaurant_id, key) DO UPDATE SET value = excluded.value`,
 		restaurantID, key, value,
@@ -361,7 +398,7 @@ func (s *Store) UpsertMetadata(restaurantID int, key, value string) (RestaurantM
 	if err != nil {
 		return RestaurantMetadata{}, err
 	}
-	metadata, err := scanRestaurantMetadata(s.db.QueryRow(
+	metadata, err := scanRestaurantMetadata(db.QueryRow(
 		"SELECT "+metadataColumns+" FROM restaurant_metadata WHERE restaurant_id = ? AND key = ?",
 		restaurantID, key,
 	))
@@ -386,6 +423,117 @@ func (s *Store) DeleteMetadata(id int) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// BundlePhoto, BundleReview, and CollectedDataBundle describe one
+// ingestion bundle: a mix of photos (URL-only; file uploads go through the
+// multipart endpoint), reviews, and metadata key/value pairs destined for a
+// single restaurant.
+type BundlePhoto struct {
+	URL     string
+	Caption string
+	Source  string
+}
+
+type BundleReview struct {
+	Author    string
+	Rating    int
+	Body      string
+	SourceURL string
+}
+
+type CollectedDataBundle struct {
+	Photos   []BundlePhoto
+	Reviews  []BundleReview
+	Metadata map[string]string
+}
+
+// IngestSummary reports what an ingestion bundle did, split into newly
+// created rows and pre-existing rows the upsert converged onto.
+type IngestSummary struct {
+	PhotosCreated   int `json:"photos_created"`
+	PhotosExisting  int `json:"photos_existing"`
+	ReviewsCreated  int `json:"reviews_created"`
+	ReviewsExisting int `json:"reviews_existing"`
+	MetadataUpserts int `json:"metadata_upserted"`
+}
+
+// IngestCollectedData applies a whole bundle in a single transaction: either
+// every item lands or none do, so a research pass never leaves a restaurant
+// half-collected. Each item keeps its idempotent per-source semantics (see
+// createPhoto/createReview/upsertMetadata), making retried bundles safe.
+// Metadata keys are applied in sorted order for deterministic IDs. The
+// returned URLs are the photos newly created without a stored copy yet —
+// callers with a media directory can kick off best-effort background
+// downloads after this method returns.
+func (s *Store) IngestCollectedData(restaurantID int, bundle CollectedDataBundle) (IngestSummary, []string, error) {
+	var summary IngestSummary
+	var downloadURLs []string
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return summary, nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback()
+		}
+	}()
+
+	for _, p := range bundle.Photos {
+		_, created, err := s.createPhoto(tx, RestaurantPhoto{
+			RestaurantID: restaurantID,
+			URL:          p.URL,
+			Caption:      p.Caption,
+			Source:       p.Source,
+		})
+		if err != nil {
+			return IngestSummary{}, nil, err
+		}
+		if created {
+			summary.PhotosCreated++
+			downloadURLs = append(downloadURLs, p.URL)
+		} else {
+			summary.PhotosExisting++
+		}
+	}
+
+	for _, r := range bundle.Reviews {
+		_, created, err := s.createReview(tx, RestaurantReview{
+			RestaurantID: restaurantID,
+			Author:       r.Author,
+			Rating:       r.Rating,
+			Body:         r.Body,
+			SourceURL:    r.SourceURL,
+		})
+		if err != nil {
+			return IngestSummary{}, nil, err
+		}
+		if created {
+			summary.ReviewsCreated++
+		} else {
+			summary.ReviewsExisting++
+		}
+	}
+
+	keys := make([]string, 0, len(bundle.Metadata))
+	for key := range bundle.Metadata {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if _, err := s.upsertMetadata(tx, restaurantID, key, bundle.Metadata[key]); err != nil {
+			return IngestSummary{}, nil, err
+		}
+		summary.MetadataUpserts++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return IngestSummary{}, nil, err
+	}
+	committed = true
+	return summary, downloadURLs, nil
 }
 
 // SetMediaDir configures the directory that stores uploaded and downloaded

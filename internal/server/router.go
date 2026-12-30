@@ -61,6 +61,7 @@ func (h *restaurantHandler) routes() []route {
 		{http.MethodGet, "/api/v1/restaurant/{id}/metadata", h.listRestaurantMetadata},
 		{http.MethodPost, "/api/v1/restaurant/{id}/metadata", h.upsertRestaurantMetadata},
 		{http.MethodDelete, "/api/v1/metadata/{id}", h.deleteMetadata},
+		{http.MethodPost, "/api/v1/restaurant/{id}/collected-data", h.ingestCollectedData},
 	}
 }
 
