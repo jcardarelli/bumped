@@ -22,20 +22,20 @@ Set `DB` to the SQLite file path (the database file and `restaurants` table are 
 
 macOS / Linux:
 ```sh
-DB=/tmp/bumped.db go run ./cmd/bumped
+DB=/tmp/bumped.db go run ./apps/api/cmd/bumped
 ```
 
 Windows (PowerShell):
 ```powershell
 $env:DB = "$env:TEMP\bumped.db"
-go run ./cmd/bumped
+go run ./apps/api/cmd/bumped
 ```
 
 The server listens on `http://localhost:8083` (`/` redirects to the restaurant list; `/ping` returns `pong`).
 
 ### Build
 ```sh
-go build -o bumped ./cmd/bumped
+go build -o bumped ./apps/api/cmd/bumped
 DB=/tmp/bumped.db ./bumped
 ```
 HTML templates are embedded in the binary (`go:embed`), so it can be run from any directory.
@@ -47,9 +47,9 @@ go vet ./...
 ```
 
 ### CLI
-A companion command-line tool (`cmd/bumped-cli`) manages the same SQLite database without running the web server:
+A companion command-line tool (`apps/cli/cmd/bumped-cli`) manages the same SQLite database without running the web server:
 ```sh
-go build -o bumped-cli ./cmd/bumped-cli
+go build -o bumped-cli ./apps/cli/cmd/bumped-cli
 
 bumped-cli --db /tmp/bumped.db create --name "Joe's Pizza" --address "123 Main St" --chef Joe --stars 3
 bumped-cli --db /tmp/bumped.db list [--state NY]
@@ -87,7 +87,7 @@ Vectors are stored in the same SQLite file as packed float32 blobs alongside the
 ## Container (`ko`)
 Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```sh
-IMAGE=$(ko build --local --base-import-paths ./cmd/bumped)
+IMAGE=$(ko build --local --base-import-paths ./apps/api/cmd/bumped)
 docker run -p 8083:8083 -v bumped-data:/data -e DB=/data/restaurants.db --rm "$IMAGE"
 ```
 Container build settings live in `.ko.yaml`.

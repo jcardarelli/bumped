@@ -13,7 +13,7 @@ import (
 
 // testVectors powers the Static embedder in these tests: documents whose
 // text contains a key receive that key's vector (substring matching, see
-// internal/embed.Static).
+// libs/embed.Static).
 var testVectors = map[string][]float32{
 	"seafood": {1, 0, 0},
 	"pasta":   {0.9, 0.1, 0},

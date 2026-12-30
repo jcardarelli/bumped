@@ -1,6 +1,6 @@
 // Package store provides the shared SQLite persistence layer for Bumped
-// restaurants. Both the HTTP server (internal/server) and the command-line
-// tool (cmd/bumped-cli) read and write through this package, so the schema,
+// restaurants. Both the HTTP server (apps/api/internal/server) and the command-line
+// tool (apps/cli/cmd/bumped-cli) read and write through this package, so the schema,
 // column layout, row decoding, and query logic live in exactly one place.
 package store
 
