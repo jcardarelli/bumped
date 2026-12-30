@@ -50,10 +50,10 @@ export default function RestaurantDetailPage() {
   if (error) {
     return (
       <>
-        <p>
-          <Link to="/">&larr; All restaurants</Link>
+        <p className="mb-4">
+          <BackLink />
         </p>
-        <p role="alert">{error}</p>
+        <p role="alert" className="text-red-700">{error}</p>
       </>
     );
   }
@@ -61,50 +61,51 @@ export default function RestaurantDetailPage() {
 
   return (
     <>
-      <p>
-        <Link to="/">&larr; All restaurants</Link>
+      <p className="mb-4">
+        <BackLink />
       </p>
-      <header>
-        <h1>
+      <header className="mb-6">
+        <h1 className="text-3xl font-bold">
           {restaurant.website ? (
-            <a href={restaurant.website} target="_blank" rel="noopener noreferrer">
+            <a
+              href={restaurant.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-700 hover:text-blue-900"
+            >
               {restaurant.name}
             </a>
           ) : (
             restaurant.name
           )}
         </h1>
-        <p>
+        <p className="text-neutral-600">
           {restaurant.address}
           {restaurant.state ? `, ${restaurant.state}` : ""}
         </p>
       </header>
-      <div>
-        <h2>Chef</h2>
+      <Section title="Chef">
         <p>{restaurant.chef}</p>
-      </div>
+      </Section>
       {restaurant.hours && (
-        <div>
-          <h2>Hours</h2>
+        <Section title="Hours">
           <p>{restaurant.hours}</p>
-        </div>
+        </Section>
       )}
       {(restaurant.staff ?? []).length > 0 && (
-        <div>
-          <h2>Staff</h2>
-          <ul>
+        <Section title="Staff">
+          <ul className="list-disc pl-5">
             {(restaurant.staff ?? []).map((person) => (
               <li key={person}>{person}</li>
             ))}
           </ul>
-        </div>
+        </Section>
       )}
       {photos.length > 0 && (
-        <div>
-          <h2>Photos</h2>
-          <ul className="gallery">
+        <Section title="Photos">
+          <ul className="flex flex-wrap gap-3">
             {photos.map((photo) => (
-              <li key={photo.id}>
+              <li key={photo.id} className="w-48">
                 <a
                   href={`/api/v1/photo/${photo.id}/image`}
                   target="_blank"
@@ -114,69 +115,90 @@ export default function RestaurantDetailPage() {
                     src={`/api/v1/photo/${photo.id}/image`}
                     alt={photo.caption || `${restaurant.name} photo`}
                     loading="lazy"
+                    className="h-36 w-full rounded object-cover"
                   />
                 </a>
-                {photo.caption && <span>{photo.caption}</span>}
+                {photo.caption && (
+                  <span className="text-sm text-neutral-600">{photo.caption}</span>
+                )}
               </li>
             ))}
           </ul>
-        </div>
+        </Section>
       )}
       {(restaurant.menus ?? []).length > 0 && (
-        <div>
-          <h2>Menus</h2>
-          <ul>
+        <Section title="Menus">
+          <ul className="list-disc pl-5">
             {(restaurant.menus ?? []).map((menu) => (
               <li key={menu}>{menu}</li>
             ))}
           </ul>
-        </div>
+        </Section>
       )}
       {reviews.length > 0 && (
-        <div>
-          <h2>Reviews</h2>
+        <Section title="Reviews">
           {reviews.map((review) => (
-            <article key={review.id}>
+            <article key={review.id} className="mb-4 rounded border border-neutral-200 p-3">
               <header>
                 <strong>{review.author}</strong>
                 {review.rating ? ` · ${review.rating}/5` : ""}
               </header>
-              <p>{review.body}</p>
+              <p className="mt-1">{review.body}</p>
               {review.source_url && (
-                <p>
-                  <a href={review.source_url} target="_blank" rel="noopener noreferrer">
+                <p className="mt-1 text-sm">
+                  <a
+                    href={review.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-700 underline hover:text-blue-900"
+                  >
                     Source
                   </a>
                 </p>
               )}
             </article>
           ))}
-        </div>
+        </Section>
       )}
       {metadatas.length > 0 && (
-        <div>
-          <h2>Details</h2>
+        <Section title="Details">
           <dl>
             {metadatas.map((meta) => (
               <MetadataPair key={meta.id} meta={meta} />
             ))}
           </dl>
-        </div>
+        </Section>
       )}
-      <div>
-        <h2>About</h2>
+      <Section title="About">
         <p>{restaurant.info}</p>
-        <p>{restaurant.stars} Michelin Stars</p>
-      </div>
+        <p className="mt-1 text-neutral-600">{restaurant.stars} Michelin Stars</p>
+      </Section>
     </>
+  );
+}
+
+function BackLink() {
+  return (
+    <Link to="/" className="text-blue-700 underline hover:text-blue-900">
+      &larr; All restaurants
+    </Link>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <h2 className="mb-1 text-xl font-semibold">{title}</h2>
+      {children}
+    </section>
   );
 }
 
 function MetadataPair({ meta }: { meta: Metadata }) {
   return (
     <>
-      <dt>{meta.key}</dt>
-      <dd>{meta.value}</dd>
+      <dt className="font-semibold">{meta.key}</dt>
+      <dd className="mb-2 ml-0 text-neutral-700">{meta.value}</dd>
     </>
   );
 }

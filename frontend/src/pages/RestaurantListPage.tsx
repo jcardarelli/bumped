@@ -86,9 +86,12 @@ export default function RestaurantListPage() {
 
   return (
     <>
-      <h1>{searching ? "Search Results" : "Restaurants List"}</h1>
+      <h1 className="mb-4 text-3xl font-bold">
+        {searching ? "Search Results" : "Restaurants List"}
+      </h1>
       <form
         role="search"
+        className="mb-4 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const input = new FormData(e.currentTarget).get("q")?.toString().trim() ?? "";
@@ -101,24 +104,30 @@ export default function RestaurantListPage() {
           defaultValue={query}
           placeholder="Search restaurants"
           aria-label="Search restaurants"
+          className="w-full rounded border border-neutral-300 px-2 py-1"
         />
-        <button type="submit">Search</button>
+        <button
+          type="submit"
+          className="cursor-pointer rounded border border-neutral-400 bg-neutral-100 px-3 py-1 hover:bg-neutral-200"
+        >
+          Search
+        </button>
       </form>
       {searching && (
-        <p>
+        <p className="mb-3 text-sm text-neutral-600">
           {restaurants?.length === 1 ? "1 result" : `${restaurants?.length ?? 0} results`}{" "}
           for &ldquo;{query}&rdquo;
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
-      <table>
+      {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
+      <table className="w-full border-collapse">
         <thead>
           <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Stars</th>
-            <th scope="col">Chef</th>
-            <th scope="col">Address</th>
-            <th scope="col">Actions</th>
+            <th scope="col" className="border-b border-neutral-300 p-2 text-left">Name</th>
+            <th scope="col" className="border-b border-neutral-300 p-2 text-left">Stars</th>
+            <th scope="col" className="border-b border-neutral-300 p-2 text-left">Chef</th>
+            <th scope="col" className="border-b border-neutral-300 p-2 text-left">Address</th>
+            <th scope="col" className="border-b border-neutral-300 p-2 text-left">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -126,15 +135,16 @@ export default function RestaurantListPage() {
             const draft = drafts[r.id];
             return (
               <tr key={r.id}>
-                <td>
+                <td className="border-b border-neutral-300 p-2">
                   <input
                     type="text"
                     value={draft?.name ?? ""}
                     onChange={(e) => setDraft(r.id, "name", e.target.value)}
                     aria-label="Name"
+                    className="w-full rounded border border-neutral-300 px-2 py-1"
                   />
                 </td>
-                <td>
+                <td className="border-b border-neutral-300 p-2">
                   <input
                     type="number"
                     min={0}
@@ -142,30 +152,48 @@ export default function RestaurantListPage() {
                     value={draft?.stars ?? 0}
                     onChange={(e) => setDraft(r.id, "stars", Number(e.target.value))}
                     aria-label="Stars"
+                    className="w-full rounded border border-neutral-300 px-2 py-1"
                   />
                 </td>
-                <td>
+                <td className="border-b border-neutral-300 p-2">
                   <input
                     type="text"
                     value={draft?.chef ?? ""}
                     onChange={(e) => setDraft(r.id, "chef", e.target.value)}
                     aria-label="Chef"
+                    className="w-full rounded border border-neutral-300 px-2 py-1"
                   />
                 </td>
-                <td>
+                <td className="border-b border-neutral-300 p-2">
                   <input
                     type="text"
                     value={draft?.address ?? ""}
                     onChange={(e) => setDraft(r.id, "address", e.target.value)}
                     aria-label="Address"
+                    className="w-full rounded border border-neutral-300 px-2 py-1"
                   />
                 </td>
-                <td>
-                  <Link to={`/restaurants/${r.id}`}>View</Link>{" "}
-                  <button type="button" disabled={busy} onClick={() => update(r)}>
+                <td className="border-b border-neutral-300 p-2 whitespace-nowrap">
+                  <Link
+                    to={`/restaurants/${r.id}`}
+                    className="mr-1 text-blue-700 underline hover:text-blue-900"
+                  >
+                    View
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => update(r)}
+                    className="mr-1 cursor-pointer rounded border border-neutral-400 bg-neutral-100 px-2 py-1 hover:bg-neutral-200 disabled:opacity-50"
+                  >
                     Update
-                  </button>{" "}
-                  <button type="button" disabled={busy} onClick={() => remove(r)}>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => remove(r)}
+                    className="cursor-pointer rounded border border-red-300 bg-red-50 px-2 py-1 text-red-700 hover:bg-red-100 disabled:opacity-50"
+                  >
                     Delete
                   </button>
                 </td>
