@@ -51,7 +51,7 @@ jobs:
         run: |
           pnpm run gen:api
           git diff --exit-code -- src/api/schema.d.ts || {
-            echo "::error::src/api/schema.d.ts is stale; run 'npm run gen:api' in frontend/ and commit the result."
+            echo "::error::src/api/schema.d.ts is stale; run 'pnpm run gen:api' in frontend/ and commit the result."
             exit 1
           }
       - name: Typecheck and build

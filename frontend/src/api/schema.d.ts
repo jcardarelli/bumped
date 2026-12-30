@@ -80,7 +80,9 @@ export interface paths {
          *     hours, staff, photos, and menus. Keyword recall uses SQLite FTS5
          *     with BM25 ranking; space-separated terms are combined with AND and
          *     matched literally, so query syntax such as `AND` or `NEAR` is
-         *     treated as plain text. When an embedding provider is configured
+         *     treated as plain text. When no whole token matches, a substring
+         *     fallback kicks in, so partial terms (e.g. `alpi` for "Alpi") still
+         *     return results. When an embedding provider is configured
          *     (EMBED_PROVIDER), semantic and hybrid modes add embedding-based
          *     recall. Returns the same HTML list page used by the list endpoint.
          */
