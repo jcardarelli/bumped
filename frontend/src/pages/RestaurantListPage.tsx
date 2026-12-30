@@ -21,13 +21,18 @@ export default function RestaurantListPage() {
   // searched; submitting commits it to the URL, which drives the fetch.
   const [searchText, setSearchText] = useState(query);
 
-  const load = useCallback(async () => {
+  // load takes an optional AbortSignal so a superseded query (rapid resubmit,
+  // back/forward navigation) can never overwrite results with a stale
+  // response; every setState after the await re-checks aborted.
+  const load = useCallback(async (signal?: AbortSignal) => {
     setError(null);
     const { response, data } = query
       ? await client.GET("/api/v1/restaurants/search", {
           params: { query: { q: query } },
+          signal,
         })
-      : await client.GET("/api/v1/restaurants");
+      : await client.GET("/api/v1/restaurants", { signal });
+    if (signal?.aborted) return;
     if (!response.ok || !Array.isArray(data)) {
       setError(`Could not load restaurants (${response.status}).`);
       setRestaurants([]);
@@ -45,7 +50,11 @@ export default function RestaurantListPage() {
   }, [query]);
 
   useEffect(() => {
-    load().catch((err) => setError(String(err)));
+    const controller = new AbortController();
+    load(controller.signal).catch((err) => {
+      if (!controller.signal.aborted) setError(String(err));
+    });
+    return () => controller.abort();
   }, [load]);
 
   const setDraft = (id: number, field: keyof RowDraft, value: string | number) =>
