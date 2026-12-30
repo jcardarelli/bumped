@@ -1,0 +1,82 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Frontend checks run against a hermetic pnpm install produced from
+# pnpm-lock.yaml (same frozen-lockfile contract as the old frontend.yml).
+# Type checking is `tsc --noEmit`; the production bundle is the real
+# `vite build`. Both execute under the pinned node toolchain.
+
+genrule(
+    name = "frontend_node_modules",
+    srcs = [
+        "package.json",
+        "pnpm-lock.yaml",
+    ],
+    outs = ["frontend-node-modules.tar"],
+    cmd = """
+        set -euo pipefail
+        export HOME="$$(pwd)/home"
+        mkdir -p "$$HOME" "$$(pwd)/.pnpm-store"
+        export PATH="$$(dirname "$(location @nodejs_linux_amd64//:bin/node)"):$${PATH:-}"
+        "$(location @pnpm//:pnpm)" -C apps/frontend install --frozen-lockfile \
+            --store-dir "$$(pwd)/.pnpm-store"
+        # The genrule output variable takes exactly one leading dollar sign;
+        # doubling it makes bash misparse the tar arguments below.
+        tar -cf "$@" -C apps/frontend node_modules
+        """,
+    tools = [
+        "@nodejs_linux_amd64//:bin/node",
+        "@pnpm",
+    ],
+)
+
+# tsc --noEmit over the same inputs the editor and `pnpm run typecheck` see.
+sh_test(
+    name = "typecheck",
+    srcs = ["bazel/typecheck.sh"],
+    args = [
+        "$(rootpath @nodejs_linux_amd64//:bin/node)",
+        "$(rootpath :frontend_node_modules)",
+    ],
+    data = glob(["src/**"]) + [
+        "tsconfig.json",
+        "vite.config.ts",
+        ":frontend_node_modules",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+# The real production bundle (`vite build`), catching bundler/plugin breaks
+# that type checking misses.
+sh_test(
+    name = "build_spa",
+    srcs = ["bazel/build_spa.sh"],
+    args = [
+        "$(rootpath @nodejs_linux_amd64//:bin/node)",
+        "$(rootpath :frontend_node_modules)",
+    ],
+    data = glob(["src/**"]) + [
+        "index.html",
+        "package.json",
+        "tsconfig.json",
+        "vite.config.ts",
+        ":frontend_node_modules",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+# Fails when the committed generated client (src/api/schema.d.ts) drifts from
+# openapi.yaml — the Bazel replacement for the old `gen:api && git diff` step.
+sh_test(
+    name = "generated_client_up_to_date",
+    srcs = ["bazel/generated_client_up_to_date.sh"],
+    args = [
+        "$(rootpath @nodejs_linux_amd64//:bin/node)",
+        "$(rootpath :frontend_node_modules)",
+    ],
+    data = [
+        "src/api/schema.d.ts",
+        ":frontend_node_modules",
+        "//:openapi_yaml",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
