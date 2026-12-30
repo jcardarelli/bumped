@@ -1,0 +1,18 @@
+# Bumped monorepo Bazel configuration.
+#
+# Local development on Windows must run Bazel through WSL: the pinned node,
+# pnpm, and helm toolchain archives in MODULE.bazel are linux-x64. CI runs on
+# ubuntu-latest runners, which match.
+
+build --color=yes
+
+# Keep test output focused on failures; pass --test_output=all when debugging.
+test --test_output=errors
+
+# Run Go tests with the race detector, like the pre-Bazel `go test -race`.
+# Requires a C toolchain in the execution environment (present on CI runners
+# and in the WSL setup docs).
+test --@rules_go//go/config:race
+
+# Reproducibility: stamp nothing into outputs by default.
+build --nostamp

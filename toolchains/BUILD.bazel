@@ -1,0 +1,3 @@
+# Package anchor so MODULE.bazel can reference the pinned-toolchain BUILD
+# files here (e.g. build_file = "@//toolchains:node.BUILD"). Intentionally
+# otherwise empty.

@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "embed",
+    srcs = [
+        "embed.go",
+        "env.go",
+        "ollama.go",
+        "openai.go",
+        "static.go",
+    ],
+    importpath = "github.com/jcardarelli/bumped/libs/embed",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "embed_test",
+    srcs = [
+        "embed_test.go",
+        "providers_test.go",
+    ],
+    embed = [":embed"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

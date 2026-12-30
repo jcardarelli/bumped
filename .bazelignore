@@ -1,0 +1,4 @@
+# Dependency installs are managed hermetically by Bazel (see MODULE.bazel and
+# the node_modules genrules); never scan the local installs as packages.
+node_modules
+apps/frontend/node_modules

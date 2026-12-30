@@ -5,6 +5,7 @@
     "@semantic-release/commit-analyzer": "13.0.1",
     "@semantic-release/github": "11.0.0",
     "@semantic-release/release-notes-generator": "14.1.1",
+    "@stoplight/spectral-cli": "6.17.1",
     "semantic-release": "25.0.9"
   },
   "dependencies": {

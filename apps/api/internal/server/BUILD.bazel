@@ -1,0 +1,55 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "bundle.go",
+        "handlers.go",
+        "metadata.go",
+        "photos.go",
+        "request.go",
+        "response.go",
+        "reviews.go",
+        "router.go",
+        "templates.go",
+    ],
+    embedsrcs = [
+        "templates/deleted.tmpl",
+        "templates/restaurant.tmpl",
+        "templates/restaurants.tmpl",
+    ],
+    importpath = "github.com/jcardarelli/bumped/apps/api/internal/server",
+    visibility = ["//apps/api:__subpackages__"],
+    deps = [
+        "//libs/media",
+        "//libs/store",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "items_test.go",
+        "migration_dedupe_test.go",
+        "migration_test.go",
+        "openapi_test.go",
+        "router_test.go",
+    ],
+    # openapi_test.go reads ../../../openapi.yaml and migration_test.go walks
+    # to ../../../libs/migrations relative to their runfiles dir (four levels
+    # up = the repo root in the runfiles tree); attaching those targets here
+    # materializes the files there. Gazelle preserves this attribute.
+    data = [
+        "//:openapi_yaml",
+        "//libs/migrations:migration_dir",
+    ],
+    embed = [":server"],
+    deps = [
+        "//libs/embed",
+        "//libs/store",
+        "@com_github_pressly_goose_v3//:goose",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+        "@in_yaml_go_yaml_v3//:yaml",
+    ],
+)

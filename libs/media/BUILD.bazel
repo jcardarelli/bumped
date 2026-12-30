@@ -1,0 +1,8 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "media",
+    srcs = ["media.go"],
+    importpath = "github.com/jcardarelli/bumped/libs/media",
+    visibility = ["//visibility:public"],
+)
