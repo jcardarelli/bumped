@@ -17,6 +17,9 @@ export default function RestaurantListPage() {
   const [drafts, setDrafts] = useState<Record<number, RowDraft>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Controlled mirror of the URL's q so the field always shows what will be
+  // searched; submitting commits it to the URL, which drives the fetch.
+  const [searchText, setSearchText] = useState(query);
 
   const load = useCallback(async () => {
     setError(null);
@@ -94,14 +97,16 @@ export default function RestaurantListPage() {
         className="mb-4 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          const input = new FormData(e.currentTarget).get("q")?.toString().trim() ?? "";
+          const input = searchText.trim();
+          setSearchText(input);
           setSearchParams(input ? { q: input } : {});
         }}
       >
         <input
           type="search"
           name="q"
-          defaultValue={query}
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
           placeholder="Search restaurants"
           aria-label="Search restaurants"
           className="w-full rounded border border-neutral-300 px-2 py-1"
