@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
 
+	"github.com/jcardarelli/bumped/internal/embed"
 	"github.com/jcardarelli/bumped/internal/server"
 	"github.com/jcardarelli/bumped/internal/store"
 )
@@ -20,6 +22,22 @@ func main() {
 		log.Fatal("Error initializing database:", err)
 	}
 	defer restaurantStore.Close()
+
+	embedder, err := embed.FromEnv()
+	if err != nil {
+		log.Fatal("Error configuring embeddings:", err)
+	}
+	if embedder != nil {
+		restaurantStore.SetEmbedder(embedder)
+		log.Printf("Embeddings enabled (model %s); backfilling pending rows", embedder.Model())
+		go func() {
+			if err := restaurantStore.BackfillEmbeddings(context.Background(), 64); err != nil {
+				log.Println("Error backfilling embeddings:", err)
+				return
+			}
+			log.Println("Embedding backfill complete")
+		}()
+	}
 
 	router, err := server.NewRouter(restaurantStore)
 	if err != nil {

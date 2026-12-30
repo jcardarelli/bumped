@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jcardarelli/bumped/internal/embed"
 	"github.com/jcardarelli/bumped/migrations"
 
 	// Register the pure-Go SQLite driver.
@@ -104,7 +105,8 @@ func searchDoc(r Restaurant) string {
 
 // Store wraps the SQLite database shared by the web server and the CLI.
 type Store struct {
-	db *sql.DB
+	db       *sql.DB
+	embedder embed.Embedder // optional; see SetEmbedder and embed.go
 }
 
 // Open opens the SQLite database at path and applies pending migrations.
@@ -196,6 +198,7 @@ func (s *Store) Create(r Restaurant) (Restaurant, error) {
 		return Restaurant{}, err
 	}
 	r.ID = int(newID)
+	s.enqueueEmbed(r)
 	return r, nil
 }
 
@@ -298,6 +301,7 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 	if err := tx.Commit(); err != nil {
 		return Restaurant{}, err
 	}
+	s.enqueueEmbed(current)
 	// Return the merged record rather than re-scanning the row: empty lists
 	// are stored as '', and scanning '' back yields nil, which would erase
 	// the distinction between an explicitly cleared list ([] ) and an absent

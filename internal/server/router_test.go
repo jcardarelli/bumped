@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jcardarelli/bumped/internal/embed"
 	"github.com/jcardarelli/bumped/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -345,4 +346,58 @@ func TestSearchRestaurantsEndpoint(t *testing.T) {
 		writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea&limit="+limit, "", nil, nil)
 		requireStatus(t, writer, http.StatusBadRequest)
 	}
+}
+
+func TestSearchRestaurantsEndpointModes(t *testing.T) {
+	router, restaurantStore := newTestRouter(t)
+
+	seafood, err := restaurantStore.Create(store.Restaurant{Name: "Seafood Tower", Address: "a", Chef: "c", Info: "raw fish counter"})
+	require.NoError(t, err)
+	pasta, err := restaurantStore.Create(store.Restaurant{Name: "Pasta Palace", Address: "b", Chef: "c", Info: "handmade noodles"})
+	require.NoError(t, err)
+
+	t.Run("semantic without configuration is 503", func(t *testing.T) {
+		writer := performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=tower&mode=semantic", "", nil, nil)
+		requireStatus(t, writer, http.StatusServiceUnavailable)
+		assert.Contains(t, writer.Body.String(), "not configured")
+	})
+
+	t.Run("hybrid degrades to keyword-only without configuration", func(t *testing.T) {
+		writer := performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=tower&mode=hybrid", "", nil, nil)
+		requireStatus(t, writer, http.StatusOK)
+		body := writer.Body.String()
+		assert.Contains(t, body, "Seafood Tower")
+		assert.NotContains(t, body, "Pasta Palace")
+	})
+
+	t.Run("invalid mode is 400", func(t *testing.T) {
+		writer := performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=tower&mode=bogus", "", nil, nil)
+		requireStatus(t, writer, http.StatusBadRequest)
+		assert.Contains(t, writer.Body.String(), "mode must be")
+	})
+
+	t.Run("semantic recall reaches beyond keywords once configured", func(t *testing.T) {
+		restaurantStore.SetEmbedder(embed.NewStatic("test-model", map[string][]float32{
+			"tower":   {1, 0, 0},
+			"noodles": {0.9, 0.1, 0},
+		}))
+		require.NoError(t, restaurantStore.SaveEmbedding(seafood.ID, "test-model", []float32{1, 0, 0}))
+		require.NoError(t, restaurantStore.SaveEmbedding(pasta.ID, "test-model", []float32{0.9, 0.1, 0}))
+
+		// "noodles tower" embeds to the noodles vector; no document contains
+		// both keywords, so keyword recall is empty and semantic ordering
+		// drives the page: Pasta Palace (exact vector match) first.
+		writer := performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=noodles+tower&mode=semantic", "", nil, nil)
+		requireStatus(t, writer, http.StatusOK)
+		body := writer.Body.String()
+		assert.Contains(t, body, "Pasta Palace")
+		assert.Contains(t, body, "Seafood Tower")
+		assert.Less(t, strings.Index(body, "Pasta Palace"), strings.Index(body, "Seafood Tower"))
+
+		// The default mode is hybrid, which fuses the same recall here.
+		writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=noodles+tower", "", nil, nil)
+		requireStatus(t, writer, http.StatusOK)
+		body = writer.Body.String()
+		assert.Less(t, strings.Index(body, "Pasta Palace"), strings.Index(body, "Seafood Tower"))
+	})
 }
