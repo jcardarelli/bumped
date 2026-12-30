@@ -1,6 +1,6 @@
 name: Frontend
 
-# Builds and typechecks the React SPA in frontend/. Also runs when
+# Builds and typechecks the React SPA in apps/frontend/. Also runs when
 # openapi.yaml changes so the committed generated client (src/api/schema.d.ts)
 # cannot silently drift from the contract. Not a required check, so plain
 # path filters are used instead of the paths-filter job pattern in go-ci.yml.
@@ -11,13 +11,13 @@ on:
   pull_request:
     branches: ["main"]
     paths:
-      - "frontend/**"
+      - "apps/frontend/**"
       - "openapi.yaml"
       - ".github/workflows/frontend.yml"
   push:
     branches: ["main"]
     paths:
-      - "frontend/**"
+      - "apps/frontend/**"
       - "openapi.yaml"
       - ".github/workflows/frontend.yml"
 
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Keep in sync with the packageManager field in frontend/package.json
+      # Keep in sync with the packageManager field in apps/frontend/package.json
       # (action-setup only auto-reads the repo-root manifest).
       - uses: pnpm/action-setup@v4
         with:
@@ -42,18 +42,18 @@ jobs:
         with:
           node-version: '24'
           cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          cache-dependency-path: apps/frontend/pnpm-lock.yaml
       - name: Install dependencies
-        working-directory: frontend
+        working-directory: apps/frontend
         run: pnpm install --frozen-lockfile
       - name: Check generated client is up to date
-        working-directory: frontend
+        working-directory: apps/frontend
         run: |
           pnpm run gen:api
           git diff --exit-code -- src/api/schema.d.ts || {
-            echo "::error::src/api/schema.d.ts is stale; run 'pnpm run gen:api' in frontend/ and commit the result."
+            echo "::error::src/api/schema.d.ts is stale; run 'pnpm run gen:api' in apps/frontend/ and commit the result."
             exit 1
           }
       - name: Typecheck and build
-        working-directory: frontend
+        working-directory: apps/frontend
         run: pnpm run build
