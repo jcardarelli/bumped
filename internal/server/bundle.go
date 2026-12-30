@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/jcardarelli/bumped/internal/media"
 	"github.com/jcardarelli/bumped/internal/store"
@@ -69,9 +70,14 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 
 	// Validation deliberately mirrors the single-item endpoints (literal
 	// empty-string checks plus media.CheckURL for URLs) so agents hitting
-	// either path get identical 400 behavior for identical input.
-	bundle := store.CollectedDataBundle{Metadata: payload.Metadata}
+	// either path get identical 400 behavior for identical input. Strings
+	// are trimmed first, exactly like optionalValue/postFormString do on
+	// those endpoints, so padded values cannot fork the idempotency keys.
+	bundle := store.CollectedDataBundle{}
 	for i, p := range payload.Photos {
+		p.URL = strings.TrimSpace(p.URL)
+		p.Caption = strings.TrimSpace(p.Caption)
+		p.Source = strings.TrimSpace(p.Source)
 		if p.URL == "" {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("photos[%d]: url is required", i))
 			return
@@ -83,6 +89,9 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 		bundle.Photos = append(bundle.Photos, store.BundlePhoto{URL: p.URL, Caption: p.Caption, Source: p.Source})
 	}
 	for i, rev := range payload.Reviews {
+		rev.Author = strings.TrimSpace(rev.Author)
+		rev.Body = strings.TrimSpace(rev.Body)
+		rev.SourceURL = strings.TrimSpace(rev.SourceURL)
 		if rev.Author == "" {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("reviews[%d]: author is required", i))
 			return
@@ -105,12 +114,16 @@ func (h *restaurantHandler) ingestCollectedData(w http.ResponseWriter, r *http.R
 			Author: rev.Author, Rating: rev.Rating, Body: rev.Body, SourceURL: rev.SourceURL,
 		})
 	}
-	for key := range payload.Metadata {
+	metadata := make(map[string]string, len(payload.Metadata))
+	for key, value := range payload.Metadata {
+		key = strings.TrimSpace(key)
 		if key == "" {
 			writeJSONError(w, http.StatusBadRequest, "metadata keys must not be empty")
 			return
 		}
+		metadata[key] = strings.TrimSpace(value)
 	}
+	bundle.Metadata = metadata
 
 	summary, downloadURLs, err := h.store.IngestCollectedData(id, bundle)
 	if err != nil {

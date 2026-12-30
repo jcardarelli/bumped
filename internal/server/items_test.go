@@ -463,15 +463,18 @@ func TestBatchCollectedDataIngest(t *testing.T) {
 	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "application/json", existing, nil)
 	requireStatus(t, writer, http.StatusCreated)
 
+	// The bundle's padded URL and source_url must converge on the trimmed
+	// rows, and the padded metadata value must be stored trimmed, exactly
+	// like the single-item endpoints normalize their input.
 	bundle := map[string]any{
 		"photos": []map[string]string{
-			{"url": "https://example.com/room.jpg", "caption": "repeat"},
+			{"url": "  https://example.com/room.jpg  ", "caption": "repeat"},
 			{"url": "https://example.com/menu.jpg", "caption": "The menu"},
 		},
 		"reviews": []map[string]any{
-			{"author": "Casey Kim", "rating": 4, "body": "Excellent.", "source_url": "https://review.example/r/9"},
+			{"author": "Casey Kim", "rating": 4, "body": "Excellent.", "source_url": "  https://review.example/r/9  "},
 		},
-		"metadata": map[string]string{"parking": "lot after 6pm"},
+		"metadata": map[string]string{"parking": "  lot after 6pm  "},
 	}
 	payload, _ := json.Marshal(bundle)
 	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/collected-data", created.ID), "application/json", payload, nil)
@@ -485,7 +488,11 @@ func TestBatchCollectedDataIngest(t *testing.T) {
 	requireStatus(t, writer, http.StatusOK)
 	var photos []store.RestaurantPhoto
 	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photos))
-	assert.Len(t, photos, 2)
+	urls := make([]string, len(photos))
+	for i, p := range photos {
+		urls[i] = p.URL
+	}
+	assert.ElementsMatch(t, []string{"https://example.com/room.jpg", "https://example.com/menu.jpg"}, urls)
 
 	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/metadata", created.ID), "", nil, nil)
 	requireStatus(t, writer, http.StatusOK)
