@@ -358,6 +358,54 @@ func TestPhotoIngestIsIdempotentByURL(t *testing.T) {
 	assert.Len(t, photos, 3)
 }
 
+func TestPhotoRetryUploadKeepsAdoptedFile(t *testing.T) {
+	router, restaurantStore := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	// Start from a URL-only row. MEDIA_DIR is not configured yet, so no
+	// background download runs and the stored path stays blank.
+	payload, _ := json.Marshal(map[string]string{"url": "https://example.com/dining.jpg"})
+	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "application/json", payload, nil)
+	requireStatus(t, writer, http.StatusCreated)
+	var photo store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photo))
+
+	// A retry supplying the actual bytes converges on the existing row, and
+	// the merge adopts the uploaded file as the stored copy: that file must
+	// survive, because it now belongs to the surviving row.
+	mediaDir := t.TempDir()
+	restaurantStore.SetMediaDir(mediaDir)
+	body, contentType := multipartPhotoBody(t, map[string]string{
+		"url":    "https://example.com/dining.jpg",
+		"source": "agent-x",
+	}, "dining.png", testPNG)
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), contentType, body.Bytes(), nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photo))
+	assert.Equal(t, "agent-x", photo.Source)
+	assert.NotEmpty(t, photo.Path)
+	assert.FileExists(t, filepath.Join(mediaDir, photo.Path))
+
+	stored, err := restaurantStore.GetPhoto(photo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, photo.Path, stored.Path)
+
+	// A retry against a row that already has a stored copy is the orphan
+	// case: the newly written file must be removed again.
+	entries, err := os.ReadDir(mediaDir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	body, contentType = multipartPhotoBody(t, map[string]string{"url": "https://example.com/dining.jpg"}, "dining.png", testPNG)
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), contentType, body.Bytes(), nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photo))
+	entries, err = os.ReadDir(mediaDir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, photo.Path, entries[0].Name())
+	assert.FileExists(t, filepath.Join(mediaDir, photo.Path))
+}
+
 func TestReviewIngestIsIdempotentBySource(t *testing.T) {
 	router, _ := newTestRouter(t)
 	created := createTestRestaurant(t, router)

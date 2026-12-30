@@ -171,10 +171,12 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		if urlStr != "" && path == "" && h.store.MediaDir() != "" {
 			go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
 		}
-	} else if path != "" {
+	} else if path != "" && photo.Path != path {
 		// The row already existed and the merge policy keeps the stored
-		// copy, so the file just written belongs to no row: remove it rather
-		// than leak it under MEDIA_DIR.
+		// copy, so this file belongs to no row: remove it rather than leak
+		// it under MEDIA_DIR. photo.Path == path means the merge instead
+		// adopted the uploaded file as the row's stored copy, so it stays;
+		// generated names are unique per write, so the comparison is exact.
 		h.store.DeleteMediaFile(path)
 	}
 	writeJSON(w, status, photo)
@@ -198,6 +200,7 @@ func copyPhotoToMediaStore(s *store.Store, photoID int, url string) {
 		log.Printf("Error copying photo %d from %s: %v", photoID, url, err)
 		return
 	}
+	// Best-effort overwrite: if a concurrent file upload was merged into this row while the download ran, this orphans the uploaded file (known benign race).
 	if err := s.SetPhotoPath(photoID, relPath); err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Printf("Error saving photo path for photo %d: %v", photoID, err)
 	}
