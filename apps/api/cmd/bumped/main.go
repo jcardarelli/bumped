@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/jcardarelli/bumped/libs/embed"
 	"github.com/jcardarelli/bumped/apps/api/internal/server"
+	"github.com/jcardarelli/bumped/libs/embed"
 	"github.com/jcardarelli/bumped/libs/store"
 )
 
