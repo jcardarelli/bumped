@@ -58,22 +58,35 @@ func ScanRestaurant(scanner RowScanner) (Restaurant, error) {
 		return r, err
 	}
 	r.Hours = hours.String
-	if staff.String != "" {
-		if err := json.Unmarshal([]byte(staff.String), &r.Staff); err != nil {
-			return r, err
-		}
+	// List fields always deserialize to a non-nil slice: the API contract
+	// documents them as required arrays, so JSON consumers must never see
+	// null where openapi.yaml promises [].
+	if r.Staff, err = decodeListField(staff.String); err != nil {
+		return r, err
 	}
-	if photos.String != "" {
-		if err := json.Unmarshal([]byte(photos.String), &r.Photos); err != nil {
-			return r, err
-		}
+	if r.Photos, err = decodeListField(photos.String); err != nil {
+		return r, err
 	}
-	if menus.String != "" {
-		if err := json.Unmarshal([]byte(menus.String), &r.Menus); err != nil {
-			return r, err
-		}
+	if r.Menus, err = decodeListField(menus.String); err != nil {
+		return r, err
 	}
 	return r, nil
+}
+
+// decodeListField decodes a JSON-encoded list column. Empty (and literal
+// "null") storage yields an empty, non-nil slice.
+func decodeListField(raw string) ([]string, error) {
+	if raw == "" || raw == "null" {
+		return []string{}, nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, nil
 }
 
 // EncodeListField encodes a list field for storage. Absent or empty lists are
@@ -200,7 +213,10 @@ func (s *Store) Create(r Restaurant) (Restaurant, error) {
 	}
 	r.ID = int(newID)
 	s.enqueueEmbed(r)
-	return r, nil
+	// Re-read through the scanner so callers (and the POST JSON response)
+	// get the canonical row: list fields normalized to [], Hours default,
+	// and any database-side defaults applied.
+	return s.Get(r.ID)
 }
 
 // Patch holds the fields to change in an update; a nil pointer means "leave
@@ -303,11 +319,10 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 		return Restaurant{}, err
 	}
 	s.enqueueEmbed(current)
-	// Return the merged record rather than re-scanning the row: empty lists
-	// are stored as '', and scanning '' back yields nil, which would erase
-	// the distinction between an explicitly cleared list ([] ) and an absent
-	// one. The in-memory record is exactly what was written above.
-	return current, nil
+	// Re-read through the scanner (like Create) so the response carries the
+	// canonical row: list fields normalized to [] regardless of whether the
+	// patch passed nil slices or explicit JSON nulls (both store as '').
+	return s.Get(current.ID)
 }
 
 // Delete removes a restaurant by ID and all of its collected data (photos,
@@ -421,6 +436,11 @@ func (s *Store) ftsSearch(match string, limit int) ([]Restaurant, error) {
 // ASCII-case-insensitive) somewhere in search_text. Wildcard characters in
 // user terms are escaped so "50%" searches for a literal percent sign.
 // Rows whose name contains a term sort before the rest; ties break by ID.
+//
+// Cost note: every query FTS5 cannot match as whole tokens pays a full-table
+// scan (one LIKE evaluation per row per term). That is fine at curated-list
+// scale but means garbage queries no longer short-circuit to an instant empty
+// result; bound query length at the edge if this ever matters.
 func (s *Store) fuzzySearch(query string, limit int) ([]Restaurant, error) {
 	terms := strings.Fields(query)
 	if len(terms) == 0 {
@@ -444,9 +464,12 @@ func (s *Store) fuzzySearch(query string, limit int) ([]Restaurant, error) {
 		args = append(args, pattern)
 	}
 	// Name-hit preference reuses the same per-term patterns.
+	// The name-hit preference compares against the same escaped patterns,
+	// so it needs the same ESCAPE clause as the WHERE terms — without it
+	// SQLite treats the backslashes literally and %/_ as wildcards again.
 	nameCases := make([]string, 0, len(terms))
 	for range patterns {
-		nameCases = append(nameCases, "name LIKE ?")
+		nameCases = append(nameCases, "name LIKE ? ESCAPE '\\'")
 	}
 	for _, pattern := range patterns {
 		args = append(args, pattern)

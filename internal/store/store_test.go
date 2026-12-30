@@ -54,6 +54,9 @@ func TestStoreCRUDRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	want := sampleRestaurant()
 	want.ID = created.ID
+	// List fields come back normalized to empty slices, never nil.
+	want.Photos = []string{}
+	want.Menus = []string{}
 	assert.Equal(t, want, got)
 
 	updated, err := s.Update(created.ID, Patch{Stars: ptr(1)})
@@ -247,6 +250,48 @@ func TestStoreSearchFallsBackToSubstringMatching(t *testing.T) {
 	underscore, err := s.Search("_", 10)
 	require.NoError(t, err)
 	assert.Empty(t, underscore)
+}
+
+// TestStoreSearchFuzzyNameHitsRankFirst covers the ESCAPE clause on the
+// name-preference ORDER BY: rows whose NAME contains the metacharacter term
+// must sort ahead of rows that only mention it elsewhere, even though the
+// escaped pattern (%\_% etc.) would otherwise compare literally.
+func TestStoreSearchFuzzyNameHitsRankFirst(t *testing.T) {
+	s := newTestStore(t)
+
+	// Created second (higher ID) so ID order alone would rank Gamma first.
+	_, err := s.Create(Restaurant{Name: "Gamma Diner", Address: "x", Chef: "c",
+		Info: "famous for its delta_epsilon sauce"})
+	require.NoError(t, err)
+	_, err = s.Create(Restaurant{Name: "Alpha_Beta Grill", Address: "y", Chef: "c"})
+	require.NoError(t, err)
+
+	// FTS5 finds no token for "_", so the substring fallback runs; the
+	// name hit must come first despite the higher ID.
+	results, err := s.Search("_", 10)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.Equal(t, "Alpha_Beta Grill", results[0].Name,
+		"name-hit preference must survive the escaped pattern")
+}
+
+// TestStoreListFieldsNeverNil locks the API contract that staff/photos/menus
+// always serialize as arrays (openapi.yaml marks them required), never null.
+func TestStoreListFieldsNeverNil(t *testing.T) {
+	s := newTestStore(t)
+
+	created, err := s.Create(Restaurant{Name: "Bare", Address: "a", Chef: "c"})
+	require.NoError(t, err)
+	assert.NotNil(t, created.Staff)
+	assert.NotNil(t, created.Photos)
+	assert.NotNil(t, created.Menus)
+	assert.Empty(t, created.Staff)
+
+	got, err := s.Get(created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, got.Staff)
+	assert.Equal(t, []string{}, got.Photos)
+	assert.Equal(t, []string{}, got.Menus)
 }
 
 func TestStoreSearchRanksShorterDocsFirstAndHonorsLimit(t *testing.T) {
