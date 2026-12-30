@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"sort"
-	"strings"
 
 	"github.com/jcardarelli/bumped/internal/media"
 )
@@ -31,6 +30,11 @@ const photoColumns = "id, restaurant_id, url, path, caption, source, created_at"
 // dbExecutor is implemented by both *sql.DB and *sql.Tx, letting the item
 // queries run against the connection pool or inside a transaction (batch
 // ingest) without duplicating SQL.
+//
+// The store opens SQLite with a single pooled connection (SetMaxOpenConns(1)
+// in store.go), so code holding a transaction must route every read and
+// write through the executor it was given: touching s.db while the tx is
+// open would wait on the one connection the tx holds and self-deadlock.
 type dbExecutor interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	QueryRow(query string, args ...any) *sql.Row
@@ -115,7 +119,9 @@ func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error
 func (s *Store) createPhoto(db dbExecutor, photo RestaurantPhoto) (RestaurantPhoto, bool, error) {
 	query := `INSERT INTO restaurant_photos (restaurant_id, url, path, caption, source) VALUES (?, ?, ?, ?, ?)`
 	args := []any{photo.RestaurantID, photo.URL, photo.Path, photo.Caption, photo.Source}
-	if strings.TrimSpace(photo.URL) != "" {
+	// The gate mirrors the partial index predicate (url <> '') exactly, so
+	// the ON CONFLICT clause engages for every row the index covers.
+	if photo.URL != "" {
 		query += "\nON CONFLICT(restaurant_id, url) WHERE url <> '' DO NOTHING"
 	}
 	result, err := db.Exec(query, args...)
@@ -132,20 +138,26 @@ func (s *Store) createPhoto(db dbExecutor, photo RestaurantPhoto) (RestaurantPho
 			return RestaurantPhoto{}, false, err
 		}
 		merged := existing
-		if merged.Path == "" {
+		changed := false
+		if merged.Path == "" && photo.Path != "" {
 			merged.Path = photo.Path
+			changed = true
 		}
-		if merged.Caption == "" {
+		if merged.Caption == "" && photo.Caption != "" {
 			merged.Caption = photo.Caption
+			changed = true
 		}
-		if merged.Source == "" {
+		if merged.Source == "" && photo.Source != "" {
 			merged.Source = photo.Source
+			changed = true
 		}
-		if _, err := db.Exec(
-			"UPDATE restaurant_photos SET path = ?, caption = ?, source = ? WHERE id = ?",
-			merged.Path, merged.Caption, merged.Source, merged.ID,
-		); err != nil {
-			return RestaurantPhoto{}, false, err
+		if changed {
+			if _, err := db.Exec(
+				"UPDATE restaurant_photos SET path = ?, caption = ?, source = ? WHERE id = ?",
+				merged.Path, merged.Caption, merged.Source, merged.ID,
+			); err != nil {
+				return RestaurantPhoto{}, false, err
+			}
 		}
 		return merged, false, nil
 	}
@@ -278,7 +290,8 @@ func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, e
 func (s *Store) createReview(db dbExecutor, review RestaurantReview) (RestaurantReview, bool, error) {
 	query := `INSERT INTO restaurant_reviews (restaurant_id, author, rating, body, source_url) VALUES (?, ?, ?, ?, ?)`
 	args := []any{review.RestaurantID, review.Author, review.Rating, review.Body, review.SourceURL}
-	if strings.TrimSpace(review.SourceURL) != "" {
+	// Mirrors the partial index predicate (source_url <> ''), see createPhoto.
+	if review.SourceURL != "" {
 		query += "\nON CONFLICT(restaurant_id, source_url, author) WHERE source_url <> '' DO NOTHING"
 	}
 	result, err := db.Exec(query, args...)
@@ -295,17 +308,22 @@ func (s *Store) createReview(db dbExecutor, review RestaurantReview) (Restaurant
 			return RestaurantReview{}, false, err
 		}
 		merged := existing
+		changed := false
 		if merged.Rating == 0 && review.Rating != 0 {
 			merged.Rating = review.Rating
+			changed = true
 		}
 		if merged.Body == "" && review.Body != "" {
 			merged.Body = review.Body
+			changed = true
 		}
-		if _, err := db.Exec(
-			"UPDATE restaurant_reviews SET rating = ?, body = ? WHERE id = ?",
-			merged.Rating, merged.Body, merged.ID,
-		); err != nil {
-			return RestaurantReview{}, false, err
+		if changed {
+			if _, err := db.Exec(
+				"UPDATE restaurant_reviews SET rating = ?, body = ? WHERE id = ?",
+				merged.Rating, merged.Body, merged.ID,
+			); err != nil {
+				return RestaurantReview{}, false, err
+			}
 		}
 		return merged, false, nil
 	}
@@ -547,6 +565,14 @@ func (s *Store) SetMediaDir(dir string) {
 // MediaDir returns the configured media directory ("" when disabled).
 func (s *Store) MediaDir() string {
 	return s.mediaDir
+}
+
+// DeleteMediaFile removes a stored media file, best-effort (failures are
+// logged). Used when a caller has determined a file is referenced by no row
+// — for example a multipart upload whose photo URL converged onto an
+// existing row during idempotent ingestion.
+func (s *Store) DeleteMediaFile(relPath string) {
+	s.removeMediaFile(relPath)
 }
 
 // removeMediaFile deletes a stored photo file, best-effort. Callers run it
