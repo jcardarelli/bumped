@@ -1,18 +1,19 @@
 load("@gazelle//:def.bzl", "gazelle")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 # gazelle:prefix github.com/jcardarelli/bumped
 
-# `bazel run //:gazelle` (preferably via scripts/bazel-generate.sh) regenerates
-# the BUILD.bazel files of every Go package. Keep hand-edits inside generated
-# rules limited to attributes gazelle is known to preserve across regenerations
-# (e.g. the data = attachments feeding openapi.yaml / migration files to the
-# server tests); re-run the generator and check the diff afterwards.
+# `bazel run //:gazelle` regenerates the BUILD.bazel files of every Go package
+# (CI gates on drift via `git diff --exit-code` after running it). Keep
+# hand-edits inside generated rules limited to attributes gazelle is known to
+# preserve across regenerations (e.g. the data = attachments feeding
+# openapi.yaml / migration files to the server tests); re-run the generator
+# and check the diff afterwards.
 gazelle(name = "gazelle")
 
 # The OpenAPI contract at the repository root. Exported so any package can
-# attach it to a test's runfiles (e.g. the router/spec sync test in
-# apps/api/internal/server reads it four levels above its runfiles dir).
+# attach it to a test's runfiles (the router/spec sync test in
+# apps/api/internal/server reads it four levels above its runfiles dir; the
+# contract lint lives in apps/frontend, which attaches it too).
 filegroup(
     name = "openapi_yaml",
     srcs = ["openapi.yaml"],
@@ -23,46 +24,3 @@ exports_files([
     "openapi.yaml",
     ".spectral.yaml",
 ])
-
-# ---------------------------------------------------------------------------
-# Contract linting: Spectral from the root package.json devDependencies
-# (installed exactly like .github/workflows/danger.yml installs its tooling),
-# packed once so the lint test never hits the network.
-# ---------------------------------------------------------------------------
-genrule(
-    name = "ci_node_modules",
-    srcs = [
-        "package.json",
-        "package-lock.json",
-    ],
-    outs = ["ci-node-modules.tar"],
-    cmd = """
-        set -euo pipefail
-        export HOME="$$(pwd)/home"
-        mkdir -p "$$HOME" "$$(pwd)/.npm-cache"
-        export PATH="$$(dirname "$(location @nodejs_linux_amd64//:bin/node)"):$${PATH:-}"
-        "$(location @nodejs_linux_amd64//:bin/npm)" ci --ignore-scripts --no-audit --no-fund --cache "$$(pwd)/.npm-cache"
-        # The genrule output variable takes exactly one leading dollar sign;
-        # doubling it makes bash misparse the tar arguments below.
-        tar -cf "$@" node_modules
-        """,
-    tools = [
-        "@nodejs_linux_amd64//:bin/node",
-        "@nodejs_linux_amd64//:bin/npm",
-    ],
-)
-
-sh_test(
-    name = "openapi_lint",
-    srcs = ["scripts/ci/openapi_lint.sh"],
-    args = [
-        "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "$(rootpath :ci_node_modules)",
-    ],
-    data = [
-        ".spectral.yaml",
-        ":ci_node_modules",
-        ":openapi_yaml",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-)

@@ -8,10 +8,9 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 # `bazel mod tidy` after changing go.mod to refresh the use_repo list).
 # ---------------------------------------------------------------------------
 bazel_dep(name = "rules_go", version = "0.66.0")
-# Bazel 9 removed native sh_test/sh_binary; these supply them.
+# Bazel 9 removed native sh_test/sh_binary; these supply them (helm checks).
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
-
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.27.5")
@@ -30,31 +29,37 @@ use_repo(
 )
 
 # ---------------------------------------------------------------------------
-# Pinned linux-x64 tooling used by the frontend, contract, and helm checks.
-# Versions mirror what the repository used before Bazel (node 24 / pnpm
-# 12.31.0 per apps/frontend packageManager, helm v3.17.3, spectral 6.x via
-# the root package.json). Bump deliberately: update the URL, checksum, and
-# any matching pins elsewhere in one change.
+# JavaScript toolchain: rules_nodejs provides the pinned node distribution;
+# aspect_rules_js translates the checked-in lockfiles into lazily-fetched
+# package imports with their integrity hashes, and links node_modules trees
+# as first-class Bazel outputs. Versions mirror the pre-Bazel pins (node 24;
+# pnpm 12.31.0 per apps/frontend packageManager).
 # ---------------------------------------------------------------------------
-http_archive(
-    name = "nodejs_linux_amd64",
-    build_file = "@//toolchains:node.BUILD",
-    sha256 = "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
-    strip_prefix = "node-v24.24.0-linux-x64",
-    urls = ["https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"],
-)
+bazel_dep(name = "rules_nodejs", version = "6.7.7")
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 
-http_archive(
-    name = "pnpm",
-    build_file_content = "exports_files(glob([\"**\"]), visibility = [\"//visibility:public\"])",
-    # The npm `pnpm` package is a placeholder whose first run downloads the
-    # real binary (a write outside the action sandbox, so it fails there);
-    # @pnpm/exe.linux-x64 carries the native executable directly.
-    sha256 = "00ba7af7b68c4d5ad38960cfd746c41b543991542e1c3462a0fc83e0aefd926a",
-    strip_prefix = "package",
-    urls = ["https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.31.0.tgz"],
-)
+node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
+node.toolchain(node_version = "24.24.0")
+use_repo(node, "nodejs_toolchains")
 
+pnpm = use_extension("@aspect_rules_js//npm:extensions.bzl", "pnpm")
+pnpm.pnpm(pnpm_version_from = "//apps/frontend:package.json")
+use_repo(pnpm, "pnpm")
+
+# Frontend dependencies: pnpm-lock.yaml (installed by pnpm per packageManager).
+frontend_npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+frontend_npm.npm_translate_lock(
+    name = "frontend_npm",
+    pnpm_lock = "//apps/frontend:pnpm-lock.yaml",
+)
+# The generated hub repo (defs.bzl with npm_link_all_packages) carries the
+# tag name; exposing it makes @frontend_npm resolvable from BUILD files.
+use_repo(frontend_npm, "frontend_npm")
+
+# ---------------------------------------------------------------------------
+# Pinned linux-x64 helm binary for the chart checks (no Bazel-native helm
+# rule ecosystem exists). Bump deliberately: URL + checksum together.
+# ---------------------------------------------------------------------------
 http_archive(
     name = "helm",
     build_file = "@//toolchains:helm.BUILD",

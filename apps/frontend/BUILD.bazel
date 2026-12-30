@@ -1,82 +1,79 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@frontend_npm//:defs.bzl", "npm_link_all_packages")
 
-# Frontend checks run against a hermetic pnpm install produced from
-# pnpm-lock.yaml (same frozen-lockfile contract as the old frontend.yml).
-# Type checking is `tsc --noEmit`; the production bundle is the real
-# `vite build`. Both execute under the pinned node toolchain.
+# Links every dependency of apps/frontend/package.json from the translated
+# pnpm-lock.yaml into a :node_modules tree of first-class Bazel outputs
+# (per-package fetches with the lockfile's integrity hashes).
+npm_link_all_packages(name = "node_modules")
 
+# rules_js requires non-output inputs to live in the target's own package, so
+# the repo-root contract files are packed into a single-output tarball here;
+# the contract tests extract it (contract/openapi.yaml + contract/.spectral.yaml,
+# the layout Spectral's ruleset discovery expects next to the spec).
 genrule(
-    name = "frontend_node_modules",
+    name = "contract_files",
     srcs = [
-        "package.json",
-        "pnpm-lock.yaml",
+        "//:openapi_yaml",
+        "//:.spectral.yaml",
     ],
-    outs = ["frontend-node-modules.tar"],
+    outs = ["contract-files.tar"],
     cmd = """
         set -euo pipefail
-        export HOME="$$(pwd)/home"
-        mkdir -p "$$HOME" "$$(pwd)/.pnpm-store"
-        export PATH="$$(dirname "$(location @nodejs_linux_amd64//:bin/node)"):$${PATH:-}"
-        "$(location @pnpm//:pnpm)" -C apps/frontend install --frozen-lockfile \
-            --store-dir "$$(pwd)/.pnpm-store"
-        # The genrule output variable takes exactly one leading dollar sign;
-        # doubling it makes bash misparse the tar arguments below.
-        tar -cf "$@" -C apps/frontend node_modules
+        mkdir -p stage/contract
+        cp "$(location //:openapi_yaml)" stage/contract/openapi.yaml
+        cp "$(location //:.spectral.yaml)" stage/contract/.spectral.yaml
+        tar -cf "$@" -C stage contract
         """,
-    tools = [
-        "@nodejs_linux_amd64//:bin/node",
-        "@pnpm",
-    ],
 )
 
 # tsc --noEmit over the same inputs the editor and `pnpm run typecheck` see.
-sh_test(
+js_test(
     name = "typecheck",
-    srcs = ["bazel/typecheck.sh"],
-    args = [
-        "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "$(rootpath :frontend_node_modules)",
-    ],
+    entry_point = "bazel/typecheck.mjs",
+    chdir = "apps/frontend",
     data = glob(["src/**"]) + [
+        ":node_modules",
         "tsconfig.json",
         "vite.config.ts",
-        ":frontend_node_modules",
-        "@nodejs_linux_amd64//:bin/node",
     ],
 )
 
 # The real production bundle (`vite build`), catching bundler/plugin breaks
-# that type checking misses.
-sh_test(
+# that type checking misses. Output is discarded; failure is the signal.
+js_test(
     name = "build_spa",
-    srcs = ["bazel/build_spa.sh"],
-    args = [
-        "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "$(rootpath :frontend_node_modules)",
-    ],
+    entry_point = "bazel/build_spa.mjs",
+    chdir = "apps/frontend",
     data = glob(["src/**"]) + [
+        ":node_modules",
         "index.html",
         "package.json",
         "tsconfig.json",
         "vite.config.ts",
-        ":frontend_node_modules",
-        "@nodejs_linux_amd64//:bin/node",
     ],
 )
 
 # Fails when the committed generated client (src/api/schema.d.ts) drifts from
-# openapi.yaml — the Bazel replacement for the old `gen:api && git diff` step.
-sh_test(
+# openapi.yaml — regenerates it in TEST_TMPDIR and compares byte-for-byte.
+js_test(
     name = "generated_client_up_to_date",
-    srcs = ["bazel/generated_client_up_to_date.sh"],
-    args = [
-        "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "$(rootpath :frontend_node_modules)",
-    ],
+    entry_point = "bazel/generated_client_up_to_date.mjs",
+    chdir = "apps/frontend",
     data = [
+        ":contract_files",
+        ":node_modules",
         "src/api/schema.d.ts",
-        ":frontend_node_modules",
-        "//:openapi_yaml",
-        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+# Spectral contract lint (replaces the old openapi.yml workflow step); the
+# ruleset (.spectral.yaml at the repo root) is discovered next to the spec.
+js_test(
+    name = "openapi_lint",
+    entry_point = "bazel/openapi_lint.mjs",
+    chdir = "apps/frontend",
+    data = [
+        ":contract_files",
+        ":node_modules",
     ],
 )

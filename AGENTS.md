@@ -21,9 +21,10 @@ The layout is Bazel-shaped: every app and every shared library is a self-contain
 
 Bazel (via bazelisk, version pinned in `.bazelversion`) is the single build/test entry point; `bazel test //...` is what CI runs as the one required check.
 
-- **Go**: `rules_go` + `gazelle`. BUILD files under `apps/` and `libs/` are generated — run `./scripts/bazel-generate.sh` after adding/moving Go code or editing imports (CI fails on drift). Gazelle preserves hand-added attributes inside generated rules (e.g. the `data = [...]` attachments that feed `openapi.yaml` and the goose migration dir to tests that locate them by relative walk); anything else must go through the generate script.
-- **Frontend / helm / contract checks**: hand-written `sh_test`s in `apps/frontend/BUILD.bazel`, `helm/BUILD.bazel`, and the root `BUILD.bazel` run against hermetic installs — a pnpm install packed from `pnpm-lock.yaml`, npm-installed Spectral from the root `package.json`, and pinned linux-x64 toolchain archives (node, pnpm native executable, helm) declared in `MODULE.bazel`. Bump those pins deliberately, URL + checksum together.
-- **Local runs on Windows must go through WSL**: the pinned toolchain archives are linux-x64, and the Go race detector needs a C toolchain (`build-essential`). Native `go`/`pnpm` workflows still work for quick inner-loop iteration.
+- **Go**: `rules_go` + `gazelle`. BUILD files under `apps/` and `libs/` are generated — run `bazel run //:gazelle` after adding/moving Go code or editing imports (CI fails on drift). Gazelle preserves hand-added attributes inside generated rules (e.g. the `data = [...]` attachments that feed `openapi.yaml` and the goose migration dir to tests that locate them by relative walk); re-run the generator and check the diff after any such edit.
+- **Frontend & contract checks**: `aspect_rules_js` translates `apps/frontend/pnpm-lock.yaml` into lazily fetched, integrity-hashed package imports linked as first-class Bazel outputs (`npm_link_all_packages`), and the checks are `js_test`s over tiny `.mjs` entry points in `apps/frontend/bazel/`: typecheck, the real `vite build`, generated-client drift, and the Spectral lint. The node toolchain comes from `rules_nodejs`; the pnpm version pin is the frontend `packageManager` field. `pnpm.allowBuilds` (currently empty) in both manifests is rules_js-required build-script policy — keep it empty unless a dependency genuinely needs lifecycle scripts. Spectral lives in the frontend devDependencies because rules_js cannot translate an npm-only manifest standalone.
+- **Helm chart checks**: the one remaining shell test, `helm/bazel/chart_checks.sh`, over the pinned linux-x64 helm archive in `MODULE.bazel` (no Bazel-native helm rule ecosystem exists). Bump URL + checksum together.
+- **Local runs on Windows must go through WSL**: the helm archive is linux-x64, and the Go race detector needs a C toolchain (`build-essential`). Native `go`/`pnpm` workflows still work for quick inner-loop iteration.
 - **Test cwd**: shell tests do not get a reliable starting directory — anchor on `${TEST_SRCDIR}/${TEST_WORKSPACE}/<pkg>` like the checked-in scripts do.
 
 ## Project Architecture
@@ -100,7 +101,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **Vet**: `go vet ./...`
 - **Build**: `go build -o bumped ./apps/api/cmd/bumped` or `bazel build //apps/api/cmd/bumped`
 - **Run**: `DB=/tmp/bumped.db go run ./apps/api/cmd/bumped` (templates are embedded, so working directory is flexible)
-- **BUILD files**: `./scripts/bazel-generate.sh` regenerates them via gazelle; never hand-edit generated rules (see the Bazel section for the preserved-attribute exception)
+- **BUILD files**: `bazel run //:gazelle` regenerates them; never hand-edit generated rules (see the Bazel section for the preserved-attribute exception)
 
 ## Conventions & Best Practices
 
