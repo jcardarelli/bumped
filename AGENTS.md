@@ -2,6 +2,19 @@
 
 Go 1.27 API (standard-library `net/http`) backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
 
+## Repository Layout (monorepo)
+
+This repo hosts more than one codebase; keep them cleanly separated so toolchains never bleed into each other:
+
+- **Go API server** lives at the repository root (`cmd/`, `internal/`, `go.mod`). It does not move.
+- **`frontend/`**: React + Vite SPA with its own `package.json`, installed with **pnpm** (version pinned via `packageManager`; use `pnpm install`, `pnpm run <script>`). Typed API client generated from `openapi.yaml` via `pnpm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
+- **`services/`**: future non-Go services, one directory per service with its own manifests (see `services/README.md`). New polyglot code goes here, never under the root Go module.
+- **Root `package.json`**: CI tooling only (semantic-release, Danger) — do not add application dependencies to it.
+- **Contracts**: `openapi.yaml` at the root is the single cross-service interface. Services integrate through generated clients and HTTP, never by importing another service's source across language boundaries.
+- **CI**: every codebase gets its own path-filtered workflow (`go-ci.yml`, `frontend.yml`, …); keep workflows scoped to their slice rather than building everything on every change.
+
+The layout is deliberately build-tool agnostic (one self-contained directory per codebase, contracts at the root) so it can migrate to Bazel later without restructuring: each service directory would become a package boundary, and the contract-first rule maps directly onto Bazel targets.
+
 ## Project Architecture
 
 - **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).
@@ -49,7 +62,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 ## Search & Embeddings
 
-- **Keyword search**: an FTS5 external-content index (`restaurant_search`, migration `00003`) over the `search_text` column. `store.Create`/`Update` maintain `search_text` via `searchDoc`; SQL triggers mirror it into the index, so writes from the server *and* the CLI stay searchable. Migration `00003` backfills legacy rows **before** creating the triggers and bulk-loads the index — that ordering is load-bearing (firing the update trigger's `'delete'` command for never-indexed row ids corrupts the database); see the comment in the migration.
+- **Keyword search**: an FTS5 external-content index (`restaurant_search`, migration `00003`) over the `search_text` column. `store.Create`/`Update` maintain `search_text` via `searchDoc`; SQL triggers mirror it into the index, so writes from the server *and* the CLI stay searchable. When FTS5 recalls nothing, `store.Search` falls back to a LIKE substring scan over `search_text` (escaped wildcards, name-hits ranked first) so partial terms still match. Migration `00003` backfills legacy rows **before** creating the triggers and bulk-loads the index — that ordering is load-bearing (firing the update trigger's `'delete'` command for never-indexed row ids corrupts the database); see the comment in the migration.
 - **Semantic search**: `internal/embed` provides the providers (OpenAI-compatible HTTP, Ollama; configured via `EMBED_PROVIDER`/`EMBED_MODEL`/`EMBED_BASE_URL`/`OPENAI_API_KEY`, unset = disabled) plus float32 pack/unpack and cosine helpers. Migration `00004` adds machine-managed `embedding`/`embedding_model` columns — deliberately **not** part of the `Restaurant` struct or the API contract.
 - **Search pipeline**: `store.SearchRanked(ctx, query, mode, limit)` implements keyword/semantic/hybrid modes; hybrid fuses both recalls with Reciprocal Rank Fusion (k=60) and degrades to keyword-only when no embedder is configured or embedding fails. `cmd/bumped/main.go` wires the embedder and runs `BackfillEmbeddings` at startup; create/update enqueue best-effort background re-embeds.
 - Changing what `searchDoc` indexes does not retroactively update existing rows: they keep their old `search_text` (and embedding) until touched or re-backfilled.
@@ -66,7 +79,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `internal/server/templates/deleted.tmpl` otherwise.
 
 ### Output Methods
-- **GET `/api/v1/restaurants` and `/api/v1/restaurant/:id`** return HTML pages; `/` redirects to the list and `/ping` returns `"pong"` for health checks.
+- **GET `/api/v1/restaurants`, `/api/v1/restaurants/search`, and `/api/v1/restaurant/:id`** return HTML pages by default, or JSON (array of `Restaurant` / single `Restaurant`) when the `Accept` header lists `application/json` without `text/html` — see `wantsJSON` in `internal/server/response.go`; clients should send `Accept: application/json` explicitly. `/` redirects to the list and `/ping` returns `"pong"` for health checks.
 - **POST create** returns JSON. **PATCH update** returns JSON, or a `<tr>` fragment when `HX-Request: true`. **DELETE** returns a small HTML snippet (or empty `200` for htmx).
 
 ## Development Commands

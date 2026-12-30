@@ -4,7 +4,27 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 )
+
+// wantsJSON reports whether the request asks for the JSON representation of
+// a route that serves both HTML and JSON. Browser navigation sends
+// text/html first and keeps the page; API clients — including the typed
+// frontend client, which sets Accept: application/json explicitly — receive
+// JSON. A missing or empty Accept header means HTML.
+func wantsJSON(r *http.Request) bool {
+	accept := r.Header.Get("Accept")
+	return strings.Contains(accept, "application/json") && !strings.Contains(accept, "text/html")
+}
+
+// ensureNonNilSlice returns an empty slice in place of nil so JSON
+// consumers always see an array rather than null.
+func ensureNonNilSlice[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
 
 // writeJSON serializes payload as a JSON response with the given status.
 func writeJSON(w http.ResponseWriter, status int, payload any) {

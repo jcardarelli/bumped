@@ -55,15 +55,24 @@ paths:
     get:
       tags: [restaurants]
       summary: List restaurants
-      description: HTML list page with inline update/delete controls.
+      description: |
+        HTML list page with inline update/delete controls by default. When
+        the Accept header prefers `application/json` over `text/html` (and
+        does not list `text/html` at all), the same data is returned as a
+        JSON array of Restaurant objects instead.
       operationId: listRestaurants
       responses:
         "200":
-          description: HTML list of all restaurants, ordered by id
+          description: All restaurants, ordered by id, as an HTML page or JSON array depending on Accept
           content:
             text/html:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -76,7 +85,9 @@ paths:
         hours, staff, photos, and menus. Keyword recall uses SQLite FTS5
         with BM25 ranking; space-separated terms are combined with AND and
         matched literally, so query syntax such as `AND` or `NEAR` is
-        treated as plain text. When an embedding provider is configured
+        treated as plain text. When no whole token matches, a substring
+        fallback kicks in, so partial terms (e.g. `alpi` for "Alpi") still
+        return results. When an embedding provider is configured
         (EMBED_PROVIDER), semantic and hybrid modes add embedding-based
         recall. Returns the same HTML list page used by the list endpoint.
       operationId: searchRestaurants
@@ -112,11 +123,19 @@ paths:
             default: hybrid
       responses:
         "200":
-          description: HTML list of matching restaurants, best match first
+          description: |
+            Matching restaurants, best match first. Requests whose Accept
+            header prefers `application/json` over `text/html` receive a
+            JSON array of Restaurant objects instead of the HTML page.
           content:
             text/html:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
         "400":
           $ref: "#/components/responses/BadRequest"
         "503":
@@ -128,17 +147,24 @@ paths:
     get:
       tags: [restaurants]
       summary: Show a restaurant
-      description: HTML detail page for a single restaurant.
+      description: |
+        HTML detail page for a single restaurant by default. When the Accept
+        header prefers `application/json` over `text/html` (and does not
+        list `text/html` at all), the Restaurant object is returned as JSON.
+        Collected data stays on its own subresources in either representation.
       operationId: getRestaurant
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
-          description: HTML detail page
+          description: The restaurant as an HTML page or JSON object depending on Accept
           content:
             text/html:
               schema:
                 type: string
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":

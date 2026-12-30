@@ -34,11 +34,18 @@ func (h *restaurantHandler) redirectToRestaurantList(w http.ResponseWriter, r *h
 	http.Redirect(w, r, "/api/v1/restaurants", http.StatusFound)
 }
 
-func (h *restaurantHandler) getRestaurantsHTML(w http.ResponseWriter, r *http.Request) {
+// getRestaurants serves the list as an HTML page by default, or as a JSON
+// array of Restaurant objects when the Accept header prefers application/json.
+func (h *restaurantHandler) getRestaurants(w http.ResponseWriter, r *http.Request) {
 	restaurants, err := h.store.List("")
 	if err != nil {
 		log.Println("Error retrieving restaurants:", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, ensureNonNilSlice(restaurants))
 		return
 	}
 
@@ -110,6 +117,11 @@ func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, ensureNonNilSlice(restaurants))
+		return
+	}
+
 	h.render(w, http.StatusOK, "templates/restaurants.tmpl", map[string]any{
 		"title":       "Search Results",
 		"restaurants": restaurants,
@@ -128,7 +140,10 @@ type restaurantDetailView struct {
 	Metadata []store.RestaurantMetadata
 }
 
-func (h *restaurantHandler) getRestaurantByIDHTML(w http.ResponseWriter, r *http.Request) {
+// getRestaurantByID serves the detail as an HTML page by default, or as the
+// Restaurant JSON object when the Accept header prefers application/json.
+// Collected data (photos/reviews/metadata) stays on its own subresources.
+func (h *restaurantHandler) getRestaurantByID(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r.PathValue("id"))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -143,6 +158,11 @@ func (h *restaurantHandler) getRestaurantByIDHTML(w http.ResponseWriter, r *http
 	if err != nil {
 		log.Println("Error retrieving restaurant:", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, restaurant)
 		return
 	}
 

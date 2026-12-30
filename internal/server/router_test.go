@@ -131,6 +131,69 @@ func TestRestaurantCRUD(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, writer.Code)
 }
 
+// TestGetRestaurantsJSONNegotiation covers content negotiation on the read
+// endpoints: Accept preferring application/json yields JSON; browser-style
+// Accept headers (and no header at all) keep the HTML pages.
+func TestGetRestaurantsJSONNegotiation(t *testing.T) {
+	router, _ := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	// List as JSON.
+	writer := performRequest(router, http.MethodGet, "/api/v1/restaurants", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "application/json")
+	var listed []store.Restaurant
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &listed))
+	require.Len(t, listed, 1)
+	assert.Equal(t, created.Name, listed[0].Name)
+
+	// Empty list must serialize as [] rather than null.
+	router2, _ := newTestRouter(t)
+	writer = performRequest(router2, http.MethodGet, "/api/v1/restaurants", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.JSONEq(t, "[]", writer.Body.String())
+
+	// Detail as JSON.
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d", created.ID), "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "application/json")
+	var got store.Restaurant
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &got))
+	assert.Equal(t, created.ID, got.ID)
+	assert.Equal(t, created.Chef, got.Chef)
+
+	// Browser-style Accept keeps HTML on both routes.
+	browserAccept := "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants", "", nil, map[string]string{"Accept": browserAccept})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d", created.ID), "", nil, map[string]string{"Accept": browserAccept})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
+
+	// Missing Accept header also means HTML.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
+
+	// Search negotiates the same way.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "application/json")
+	var found []store.Restaurant
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &found))
+	require.Len(t, found, 1)
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=nothing-matches-xyz", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.JSONEq(t, "[]", writer.Body.String())
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
+}
+
 func TestCreateJSON(t *testing.T) {
 	router, _ := newTestRouter(t)
 	body := []byte(`{"name":"Le Bernardin","stars":3,"address":"155 W 51st St","chef":"Eric Ripert","state":"NY","website":"https://example.com","info":"Seafood"}`)
