@@ -11,7 +11,7 @@ Every persisted `Restaurant` field must appear in all seven places below. A fiel
 
 Work top to bottom; each step names the file that owns it.
 
-1. **Struct + scan** — `apps/api/internal/server/restaurant.go`
+1. **Struct + scan** — `libs/store/store.go`
    - Add `Phone string` with a `json:"phone"` tag to `Restaurant`.
    - Append `phone` to the `restaurantColumns` constant; the `scanner.Scan(...)` argument order in `scanRestaurant` must match that list exactly.
 2. **Migration** — `libs/migrations/`
