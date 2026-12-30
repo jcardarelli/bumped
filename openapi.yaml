@@ -55,15 +55,24 @@ paths:
     get:
       tags: [restaurants]
       summary: List restaurants
-      description: HTML list page with inline update/delete controls.
+      description: |
+        HTML list page with inline update/delete controls by default. When
+        the Accept header prefers `application/json` over `text/html` (and
+        does not list `text/html` at all), the same data is returned as a
+        JSON array of Restaurant objects instead.
       operationId: listRestaurants
       responses:
         "200":
-          description: HTML list of all restaurants, ordered by id
+          description: All restaurants, ordered by id, as an HTML page or JSON array depending on Accept
           content:
             text/html:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -128,17 +137,24 @@ paths:
     get:
       tags: [restaurants]
       summary: Show a restaurant
-      description: HTML detail page for a single restaurant.
+      description: |
+        HTML detail page for a single restaurant by default. When the Accept
+        header prefers `application/json` over `text/html` (and does not
+        list `text/html` at all), the Restaurant object is returned as JSON.
+        Collected data stays on its own subresources in either representation.
       operationId: getRestaurant
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
-          description: HTML detail page
+          description: The restaurant as an HTML page or JSON object depending on Accept
           content:
             text/html:
               schema:
                 type: string
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
