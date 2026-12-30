@@ -2,6 +2,19 @@
 
 Go 1.27 API (standard-library `net/http`) backed by SQLite via `modernc.org/sqlite` (pure Go, no CGO required).
 
+## Repository Layout (monorepo)
+
+This repo hosts more than one codebase; keep them cleanly separated so toolchains never bleed into each other:
+
+- **Go API server** lives at the repository root (`cmd/`, `internal/`, `go.mod`). It does not move.
+- **`frontend/`**: React + Vite SPA with its own `package.json`. Typed API client generated from `openapi.yaml` via `npm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
+- **`services/`**: future non-Go services, one directory per service with its own manifests (see `services/README.md`). New polyglot code goes here, never under the root Go module.
+- **Root `package.json`**: CI tooling only (semantic-release, Danger) — do not add application dependencies to it.
+- **Contracts**: `openapi.yaml` at the root is the single cross-service interface. Services integrate through generated clients and HTTP, never by importing another service's source across language boundaries.
+- **CI**: every codebase gets its own path-filtered workflow (`go-ci.yml`, `frontend.yml`, …); keep workflows scoped to their slice rather than building everything on every change.
+
+The layout is deliberately build-tool agnostic (one self-contained directory per codebase, contracts at the root) so it can migrate to Bazel later without restructuring: each service directory would become a package boundary, and the contract-first rule maps directly onto Bazel targets.
+
 ## Project Architecture
 
 - **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).

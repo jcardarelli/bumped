@@ -1,0 +1,52 @@
+name: Frontend
+
+# Builds and typechecks the React SPA in frontend/. Also runs when
+# openapi.yaml changes so the committed generated client (src/api/schema.d.ts)
+# cannot silently drift from the contract. Not a required check, so plain
+# path filters are used instead of the paths-filter job pattern in go-ci.yml.
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "frontend/**"
+      - "openapi.yaml"
+      - ".github/workflows/frontend.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "frontend/**"
+      - "openapi.yaml"
+      - ".github/workflows/frontend.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check generated client is up to date
+        working-directory: frontend
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts || {
+            echo "::error::src/api/schema.d.ts is stale; run 'npm run gen:api' in frontend/ and commit the result."
+            exit 1
+          }
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
