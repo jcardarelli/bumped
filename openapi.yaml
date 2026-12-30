@@ -295,6 +295,12 @@ paths:
         are accepted without it. Client-supplied filenames are ignored,
         stored copies get generated names, and only jpeg, png, webp, and
         gif up to 15 MB are accepted.
+
+        Ingestion is idempotent per source URL: posting a photo whose
+        `(restaurant_id, url)` pair already exists returns the stored row
+        with `200` (filling still-blank fields) instead of inserting a
+        duplicate, so retried agent ingests converge. Photo uploads without
+        a URL have no natural key and always insert.
       operationId: createRestaurantPhoto
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -311,6 +317,12 @@ paths:
             schema:
               $ref: "#/components/schemas/RestaurantPhotoCreate"
       responses:
+        "200":
+          description: A photo for this URL already existed; the stored row is returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantPhoto"
         "201":
           description: Photo created
           content:
@@ -424,6 +436,12 @@ paths:
         `author` and `body` are required; `rating` is optional (integer
         0–5, where 0 means unrated); `source_url` optionally attributes
         where the review was collected from.
+
+        Ingestion is idempotent per source: posting a review whose
+        `(restaurant_id, source_url, author)` triple already exists returns
+        the stored row with `200` (filling an unset rating or body) instead
+        of duplicating it, so retried agent ingests converge. Reviews
+        without a `source_url` have no natural key and always insert.
       operationId: createRestaurantReview
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -437,6 +455,12 @@ paths:
             schema:
               $ref: "#/components/schemas/RestaurantReviewCreateForm"
       responses:
+        "200":
+          description: A review for this source already existed; the stored row is returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantReview"
         "201":
           description: Review created
           content:

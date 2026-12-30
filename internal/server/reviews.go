@@ -138,7 +138,9 @@ func (h *restaurantHandler) createRestaurantReview(w http.ResponseWriter, r *htt
 		}
 	}
 
-	review, err := h.store.CreateReview(store.RestaurantReview{
+	// Ingestion is idempotent per (source_url, author): a repeat returns
+	// the stored row (200) instead of duplicating it (201).
+	review, created, err := h.store.CreateReview(store.RestaurantReview{
 		RestaurantID: id,
 		Author:       input.author,
 		Rating:       input.rating,
@@ -150,7 +152,11 @@ func (h *restaurantHandler) createRestaurantReview(w http.ResponseWriter, r *htt
 		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
-	writeJSON(w, http.StatusCreated, review)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, review)
 }
 
 // deleteReview removes a review by ID.

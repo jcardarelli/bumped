@@ -315,3 +315,93 @@ func TestDetailPageRendersCollectedData(t *testing.T) {
 	assert.Contains(t, html, "<dt>parking</dt>")
 	assert.Contains(t, html, "<dd>validated</dd>")
 }
+
+func TestPhotoIngestIsIdempotentByURL(t *testing.T) {
+	router, restaurantStore := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	first, _ := json.Marshal(map[string]string{"url": "https://example.com/dining.jpg", "caption": "From the web"})
+	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "application/json", first, nil)
+	requireStatus(t, writer, http.StatusCreated)
+	var photo store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photo))
+
+	// Re-ingesting the same URL returns the stored row instead of adding a
+	// duplicate, and fills fields that were still blank.
+	retry, _ := json.Marshal(map[string]string{"url": "https://example.com/dining.jpg", "source": "agent-x"})
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "application/json", retry, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var retried store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &retried))
+	assert.Equal(t, photo.ID, retried.ID)
+	assert.Equal(t, "From the web", retried.Caption)
+	assert.Equal(t, "agent-x", retried.Source)
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var photos []store.RestaurantPhoto
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photos))
+	assert.Len(t, photos, 1)
+
+	// Uploads without a URL have no natural key: repeated uploads of the
+	// same bytes are allowed to create separate rows.
+	mediaDir := t.TempDir()
+	restaurantStore.SetMediaDir(mediaDir)
+	for range 2 {
+		body, contentType := multipartPhotoBody(t, nil, "a.png", testPNG)
+		writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), contentType, body.Bytes(), nil)
+		requireStatus(t, writer, http.StatusCreated)
+	}
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/photos", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &photos))
+	assert.Len(t, photos, 3)
+}
+
+func TestReviewIngestIsIdempotentBySource(t *testing.T) {
+	router, _ := newTestRouter(t)
+	created := createTestRestaurant(t, router)
+
+	first, _ := json.Marshal(map[string]any{
+		"author":     "Casey Kim",
+		"rating":     4,
+		"body":       "Exceptional tasting menu.",
+		"source_url": "https://review.example/r/1",
+	})
+	writer := performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/reviews", created.ID), "application/json", first, nil)
+	requireStatus(t, writer, http.StatusCreated)
+	var review store.RestaurantReview
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &review))
+
+	// Re-ingesting the same (source_url, author) keeps the stored row and
+	// its populated fields; only unset fields get filled.
+	retry, _ := json.Marshal(map[string]any{
+		"author":     "Casey Kim",
+		"body":       "A contradicting rewrite.",
+		"source_url": "https://review.example/r/1",
+	})
+	writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/reviews", created.ID), "application/json", retry, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var retried store.RestaurantReview
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &retried))
+	assert.Equal(t, review.ID, retried.ID)
+	assert.Equal(t, "Exceptional tasting menu.", retried.Body)
+	assert.Equal(t, 4, retried.Rating)
+
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/reviews", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	var reviews []store.RestaurantReview
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &reviews))
+	assert.Len(t, reviews, 1)
+
+	// Reviews without a source URL always insert.
+	anon, _ := json.Marshal(map[string]string{"author": "Anonymous", "body": "No attribution."})
+	for range 2 {
+		writer = performRequest(router, http.MethodPost, fmt.Sprintf("/api/v1/restaurant/%d/reviews", created.ID), "application/json", anon, nil)
+		requireStatus(t, writer, http.StatusCreated)
+	}
+	writer = performRequest(router, http.MethodGet, fmt.Sprintf("/api/v1/restaurant/%d/reviews", created.ID), "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &reviews))
+	assert.Len(t, reviews, 3)
+}

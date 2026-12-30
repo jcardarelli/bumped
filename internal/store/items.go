@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/jcardarelli/bumped/internal/media"
 )
@@ -68,21 +69,70 @@ func (s *Store) GetPhoto(id int) (RestaurantPhoto, error) {
 	return photo, err
 }
 
-// CreatePhoto inserts a photo row and returns it with its new ID and the
-// database-assigned creation timestamp.
-func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, error) {
-	result, err := s.db.Exec(
-		`INSERT INTO restaurant_photos (restaurant_id, url, path, caption, source) VALUES (?, ?, ?, ?, ?)`,
-		photo.RestaurantID, photo.URL, photo.Path, photo.Caption, photo.Source,
-	)
+// findPhotoByURL loads a photo by its natural key (restaurant_id, url).
+func (s *Store) findPhotoByURL(restaurantID int, url string) (RestaurantPhoto, error) {
+	photo, err := scanRestaurantPhoto(s.db.QueryRow(
+		"SELECT "+photoColumns+" FROM restaurant_photos WHERE restaurant_id = ? AND url = ?",
+		restaurantID, url,
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return RestaurantPhoto{}, ErrNotFound
+	}
+	return photo, err
+}
+
+// CreatePhoto inserts a photo row and reports whether it was newly created.
+// Ingestion is idempotent per source URL: when a photo for the same
+// (restaurant_id, url) already exists, the stored row keeps its populated
+// fields, still-blank fields are filled from the incoming photo, and the
+// existing row is returned with created=false — so a retried agent ingest
+// converges instead of duplicating rows. The partial unique index on
+// (restaurant_id, url) WHERE url <> '' enforces this at the database level.
+// Photos without a URL have no natural key and always insert; uploading the
+// same bytes twice therefore creates two rows by design.
+func (s *Store) CreatePhoto(photo RestaurantPhoto) (RestaurantPhoto, bool, error) {
+	query := `INSERT INTO restaurant_photos (restaurant_id, url, path, caption, source) VALUES (?, ?, ?, ?, ?)`
+	args := []any{photo.RestaurantID, photo.URL, photo.Path, photo.Caption, photo.Source}
+	if strings.TrimSpace(photo.URL) != "" {
+		query += "\nON CONFLICT(restaurant_id, url) WHERE url <> '' DO NOTHING"
+	}
+	result, err := s.db.Exec(query, args...)
 	if err != nil {
-		return RestaurantPhoto{}, err
+		return RestaurantPhoto{}, false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return RestaurantPhoto{}, false, err
+	}
+	if affected == 0 {
+		existing, err := s.findPhotoByURL(photo.RestaurantID, photo.URL)
+		if err != nil {
+			return RestaurantPhoto{}, false, err
+		}
+		merged := existing
+		if merged.Path == "" {
+			merged.Path = photo.Path
+		}
+		if merged.Caption == "" {
+			merged.Caption = photo.Caption
+		}
+		if merged.Source == "" {
+			merged.Source = photo.Source
+		}
+		if _, err := s.db.Exec(
+			"UPDATE restaurant_photos SET path = ?, caption = ?, source = ? WHERE id = ?",
+			merged.Path, merged.Caption, merged.Source, merged.ID,
+		); err != nil {
+			return RestaurantPhoto{}, false, err
+		}
+		return merged, false, nil
 	}
 	newID, err := result.LastInsertId()
 	if err != nil {
-		return RestaurantPhoto{}, err
+		return RestaurantPhoto{}, false, err
 	}
-	return s.GetPhoto(int(newID))
+	stored, err := s.GetPhoto(int(newID))
+	return stored, true, err
 }
 
 // SetPhotoPath records the generated filename of a photo's local copy. It
@@ -171,26 +221,72 @@ func (s *Store) ListReviews(restaurantID int) ([]RestaurantReview, error) {
 	return reviews, nil
 }
 
-// CreateReview inserts a review row and returns it with its new ID.
-func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, error) {
-	result, err := s.db.Exec(
-		`INSERT INTO restaurant_reviews (restaurant_id, author, rating, body, source_url) VALUES (?, ?, ?, ?, ?)`,
-		review.RestaurantID, review.Author, review.Rating, review.Body, review.SourceURL,
-	)
+// findReviewBySource loads a review by its natural key (restaurant_id,
+// source_url, author).
+func (s *Store) findReviewBySource(restaurantID int, sourceURL, author string) (RestaurantReview, error) {
+	review, err := scanRestaurantReview(s.db.QueryRow(
+		"SELECT "+reviewColumns+" FROM restaurant_reviews WHERE restaurant_id = ? AND source_url = ? AND author = ?",
+		restaurantID, sourceURL, author,
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return RestaurantReview{}, ErrNotFound
+	}
+	return review, err
+}
+
+// CreateReview inserts a review row and reports whether it was newly
+// created. Ingestion is idempotent per source: when a review for the same
+// (restaurant_id, source_url, author) already exists, the stored row keeps
+// its populated fields, still-unrated/unset fields are filled from the
+// incoming review, and the existing row is returned with created=false.
+// The partial unique index on (restaurant_id, source_url, author) WHERE
+// source_url <> '' enforces this at the database level. Reviews without a
+// source URL have no natural key and always insert.
+func (s *Store) CreateReview(review RestaurantReview) (RestaurantReview, bool, error) {
+	query := `INSERT INTO restaurant_reviews (restaurant_id, author, rating, body, source_url) VALUES (?, ?, ?, ?, ?)`
+	args := []any{review.RestaurantID, review.Author, review.Rating, review.Body, review.SourceURL}
+	if strings.TrimSpace(review.SourceURL) != "" {
+		query += "\nON CONFLICT(restaurant_id, source_url, author) WHERE source_url <> '' DO NOTHING"
+	}
+	result, err := s.db.Exec(query, args...)
 	if err != nil {
-		return RestaurantReview{}, err
+		return RestaurantReview{}, false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return RestaurantReview{}, false, err
+	}
+	if affected == 0 {
+		existing, err := s.findReviewBySource(review.RestaurantID, review.SourceURL, review.Author)
+		if err != nil {
+			return RestaurantReview{}, false, err
+		}
+		merged := existing
+		if merged.Rating == 0 && review.Rating != 0 {
+			merged.Rating = review.Rating
+		}
+		if merged.Body == "" && review.Body != "" {
+			merged.Body = review.Body
+		}
+		if _, err := s.db.Exec(
+			"UPDATE restaurant_reviews SET rating = ?, body = ? WHERE id = ?",
+			merged.Rating, merged.Body, merged.ID,
+		); err != nil {
+			return RestaurantReview{}, false, err
+		}
+		return merged, false, nil
 	}
 	newID, err := result.LastInsertId()
 	if err != nil {
-		return RestaurantReview{}, err
+		return RestaurantReview{}, false, err
 	}
 	stored, err := scanRestaurantReview(s.db.QueryRow(
 		"SELECT "+reviewColumns+" FROM restaurant_reviews WHERE id = ?", newID,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
-		return RestaurantReview{}, ErrNotFound
+		return RestaurantReview{}, false, ErrNotFound
 	}
-	return stored, err
+	return stored, true, err
 }
 
 // DeleteReview removes a review by ID, returning ErrNotFound when nothing

@@ -149,7 +149,10 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		return
 	}
 
-	photo, err := h.store.CreatePhoto(store.RestaurantPhoto{
+	// Ingestion is idempotent per source URL: a repeated URL returns the
+	// stored row (200) instead of inserting a duplicate (201), so retried
+	// agent ingests converge.
+	photo, created, err := h.store.CreatePhoto(store.RestaurantPhoto{
 		RestaurantID: id,
 		URL:          urlStr,
 		Path:         path,
@@ -162,10 +165,14 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		return
 	}
 
-	if urlStr != "" && path == "" && h.store.MediaDir() != "" {
-		go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+		if urlStr != "" && path == "" && h.store.MediaDir() != "" {
+			go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
+		}
 	}
-	writeJSON(w, http.StatusCreated, photo)
+	writeJSON(w, status, photo)
 }
 
 // copyPhotoToMediaStore downloads a URL-only photo in the background, the
