@@ -766,13 +766,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description HTML list of matching restaurants, best match first */
+            /**
+             * @description Matching restaurants, best match first. Requests whose Accept
+             *     header prefers `application/json` over `text/html` receive a
+             *     JSON array of Restaurant objects instead of the HTML page.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["Restaurant"][];
                 };
             };
             400: components["responses"]["BadRequest"];

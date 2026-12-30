@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import type { components } from "../api/schema";
+import { client } from "../api/client";
+
+type Restaurant = components["schemas"]["Restaurant"];
+
+// Editable copy of a row's scalar fields, mirroring the Go template's inline
+// update controls (updateName/updateStars/updateChef/updateAddress).
+type RowDraft = Pick<Restaurant, "name" | "stars" | "chef" | "address">;
+
+export default function RestaurantListPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") ?? "";
+
+  const [restaurants, setRestaurants] = useState<Restaurant[] | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, RowDraft>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    const { response, data } = query
+      ? await client.GET("/api/v1/restaurants/search", {
+          params: { query: { q: query } },
+        })
+      : await client.GET("/api/v1/restaurants");
+    if (!response.ok || !Array.isArray(data)) {
+      setError(`Could not load restaurants (${response.status}).`);
+      setRestaurants([]);
+      return;
+    }
+    setRestaurants(data);
+    setDrafts(
+      Object.fromEntries(
+        data.map((r) => [
+          r.id,
+          { name: r.name, stars: r.stars, chef: r.chef, address: r.address },
+        ]),
+      ),
+    );
+  }, [query]);
+
+  useEffect(() => {
+    load().catch((err) => setError(String(err)));
+  }, [load]);
+
+  const setDraft = (id: number, field: keyof RowDraft, value: string | number) =>
+    setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }));
+
+  const update = async (r: Restaurant) => {
+    setBusy(true);
+    setError(null);
+    const draft = drafts[r.id];
+    const { response } = await client.PATCH("/api/v1/restaurant/update/{id}", {
+      params: { path: { id: r.id } },
+      body: { name: draft.name, stars: draft.stars, chef: draft.chef, address: draft.address },
+    });
+    setBusy(false);
+    if (!response.ok) {
+      setError(`Update failed for ${draft.name} (${response.status}).`);
+      return;
+    }
+    await load();
+  };
+
+  const remove = async (r: Restaurant) => {
+    if (!window.confirm("Delete this restaurant?")) return;
+    setBusy(true);
+    setError(null);
+    // DELETE answers with HTML even for JSON clients, so bypass the typed
+    // parser and just check the status.
+    const res = await fetch(`/api/v1/restaurant/delete/${r.id}`, {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(`Delete failed for ${r.name} (${res.status}).`);
+      return;
+    }
+    await load();
+  };
+
+  const searching = query !== "";
+
+  return (
+    <>
+      <h1>{searching ? "Search Results" : "Restaurants List"}</h1>
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const input = new FormData(e.currentTarget).get("q")?.toString().trim() ?? "";
+          setSearchParams(input ? { q: input } : {});
+        }}
+      >
+        <input
+          type="search"
+          name="q"
+          defaultValue={query}
+          placeholder="Search restaurants"
+          aria-label="Search restaurants"
+        />
+        <button type="submit">Search</button>
+      </form>
+      {searching && (
+        <p>
+          {restaurants?.length === 1 ? "1 result" : `${restaurants?.length ?? 0} results`}{" "}
+          for &ldquo;{query}&rdquo;
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Stars</th>
+            <th scope="col">Chef</th>
+            <th scope="col">Address</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(restaurants ?? []).map((r) => {
+            const draft = drafts[r.id];
+            return (
+              <tr key={r.id}>
+                <td>
+                  <input
+                    type="text"
+                    value={draft?.name ?? ""}
+                    onChange={(e) => setDraft(r.id, "name", e.target.value)}
+                    aria-label="Name"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    min={0}
+                    max={3}
+                    value={draft?.stars ?? 0}
+                    onChange={(e) => setDraft(r.id, "stars", Number(e.target.value))}
+                    aria-label="Stars"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    value={draft?.chef ?? ""}
+                    onChange={(e) => setDraft(r.id, "chef", e.target.value)}
+                    aria-label="Chef"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    value={draft?.address ?? ""}
+                    onChange={(e) => setDraft(r.id, "address", e.target.value)}
+                    aria-label="Address"
+                  />
+                </td>
+                <td>
+                  <Link to={`/restaurants/${r.id}`}>View</Link>{" "}
+                  <button type="button" disabled={busy} onClick={() => update(r)}>
+                    Update
+                  </button>{" "}
+                  <button type="button" disabled={busy} onClick={() => remove(r)}>
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
+  );
+}
