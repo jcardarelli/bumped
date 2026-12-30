@@ -23,12 +23,20 @@ func init() {
 // and intentionally stay insertable more than once.
 //
 // Legacy databases may already contain duplicates from before this
-// migration; they are collapsed to the lowest row ID per natural key
-// first. Deleted photo rows take their stored media files along when
-// MEDIA_DIR is configured, best-effort: a failure here only orphans a
-// file, it never blocks the migration.
+// migration; both tables are collapsed to the lowest row ID per natural
+// key before their indexes are created — otherwise index creation itself
+// would fail on the duplicates and brick startup. Deleted photo rows take
+// their stored media files along when MEDIA_DIR is configured, but only
+// after the transaction's statements have all succeeded: deleting files
+// mid-transaction could strand rows whose bytes were already unlinked if
+// a later statement rolled back. File removal is best-effort throughout:
+// a failure only orphans a file, it never blocks the migration.
 func upDedupeCollectedItems(ctx context.Context, tx *sql.Tx) error {
-	if err := dedupePhotos(ctx, tx); err != nil {
+	photoPaths, err := dedupePhotos(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := dedupeReviews(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -41,12 +49,16 @@ func upDedupeCollectedItems(ctx context.Context, tx *sql.Tx) error {
 	); err != nil {
 		return err
 	}
+	for _, relPath := range photoPaths {
+		removeStoredFile(relPath)
+	}
 	return nil
 }
 
-// dedupePhotos keeps the lowest-ID row per (restaurant_id, url) and removes
-// the rest along with their stored media files, if any.
-func dedupePhotos(ctx context.Context, tx *sql.Tx) error {
+// dedupePhotos keeps the lowest-ID row per (restaurant_id, url) and returns
+// the stored media paths of the removed rows for the caller to unlink once
+// the transaction is safely past its failure points.
+func dedupePhotos(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT p.id, p.path
 		FROM restaurant_photos p
@@ -59,7 +71,7 @@ func dedupePhotos(ctx context.Context, tx *sql.Tx) error {
 		) d ON d.restaurant_id = p.restaurant_id AND d.url = p.url AND p.id > d.keep_id
 		WHERE p.url <> ''`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	type dup struct {
@@ -71,9 +83,54 @@ func dedupePhotos(ctx context.Context, tx *sql.Tx) error {
 		var d dup
 		if err := rows.Scan(&d.id, &d.path); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		dups = append(dups, d)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	removed := make([]string, 0, len(dups))
+	for _, d := range dups {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM restaurant_photos WHERE id = ?", d.id); err != nil {
+			return nil, err
+		}
+		removed = append(removed, d.path)
+	}
+	return removed, nil
+}
+
+// dedupeReviews keeps the lowest-ID row per (restaurant_id, source_url,
+// author) and deletes the rest. Reviews carry no files.
+func dedupeReviews(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT r.id
+		FROM restaurant_reviews r
+		JOIN (
+			SELECT restaurant_id, source_url, author, MIN(id) AS keep_id
+			FROM restaurant_reviews
+			WHERE source_url <> ''
+			GROUP BY restaurant_id, source_url, author
+			HAVING COUNT(*) > 1
+		) d ON d.restaurant_id = r.restaurant_id AND d.source_url = r.source_url AND d.author = r.author AND r.id > d.keep_id
+		WHERE r.source_url <> ''`)
+	if err != nil {
+		return err
+	}
+
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -83,11 +140,10 @@ func dedupePhotos(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 
-	for _, d := range dups {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM restaurant_photos WHERE id = ?", d.id); err != nil {
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM restaurant_reviews WHERE id = ?", id); err != nil {
 			return err
 		}
-		removeStoredFile(d.path)
 	}
 	return nil
 }
