@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `internal/server/templates/deleted.tmpl` otherwise.
 
 ### Output Methods
-- **GET `/api/v1/restaurants` and `/api/v1/restaurant/:id`** return HTML pages by default, or JSON (array of `Restaurant` / single `Restaurant`) when the `Accept` header lists `application/json` without `text/html` — see `wantsJSON` in `internal/server/response.go`; clients should send `Accept: application/json` explicitly. `/` redirects to the list and `/ping` returns `"pong"` for health checks.
+- **GET `/api/v1/restaurants`, `/api/v1/restaurants/search`, and `/api/v1/restaurant/:id`** return HTML pages by default, or JSON (array of `Restaurant` / single `Restaurant`) when the `Accept` header lists `application/json` without `text/html` — see `wantsJSON` in `internal/server/response.go`; clients should send `Accept: application/json` explicitly. `/` redirects to the list and `/ping` returns `"pong"` for health checks.
 - **POST create** returns JSON. **PATCH update** returns JSON, or a `<tr>` fragment when `HX-Request: true`. **DELETE** returns a small HTML snippet (or empty `200` for htmx).
 
 ## Development Commands

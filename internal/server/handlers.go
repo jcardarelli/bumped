@@ -117,6 +117,11 @@ func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, ensureNonNilSlice(restaurants))
+		return
+	}
+
 	h.render(w, http.StatusOK, "templates/restaurants.tmpl", map[string]any{
 		"title":       "Search Results",
 		"restaurants": restaurants,

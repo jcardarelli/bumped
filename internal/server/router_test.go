@@ -176,6 +176,22 @@ func TestGetRestaurantsJSONNegotiation(t *testing.T) {
 	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants", "", nil, nil)
 	requireStatus(t, writer, http.StatusOK)
 	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
+
+	// Search negotiates the same way.
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "application/json")
+	var found []store.Restaurant
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &found))
+	require.Len(t, found, 1)
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=nothing-matches-xyz", "", nil, map[string]string{"Accept": "application/json"})
+	requireStatus(t, writer, http.StatusOK)
+	assert.JSONEq(t, "[]", writer.Body.String())
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurants/search?q=Alinea", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	assert.Contains(t, writer.Header().Get("Content-Type"), "text/html")
 }
 
 func TestCreateJSON(t *testing.T) {
