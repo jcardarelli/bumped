@@ -1,0 +1,71 @@
+name: CI
+
+# The single required check for this repository. Bazel drives the builds and
+# tests for every language (Go tests incl. the router/OpenAPI sync, frontend
+# typecheck + production bundle + generated-client drift, Spectral contract
+# lint, helm chart lint/template); a few fast hygiene steps (gofmt, vet,
+# govulncheck) ride along in the same job. Docs-only changes still report the
+# check — Bazel simply serves everything from cache.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  bazel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install bazelisk
+        run: |
+          curl -fsSL -o "${RUNNER_TEMP}/bazelisk" \
+            https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+          chmod +x "${RUNNER_TEMP}/bazelisk"
+          sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
+
+      - name: Restore Bazel cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel
+          key: bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.sum', 'apps/frontend/pnpm-lock.yaml', 'package-lock.json') }}
+          restore-keys: |
+            bazel-${{ runner.os }}-
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "The following files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check dependencies and code for vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: Regenerate BUILD files and check for drift
+        run: |
+          ./scripts/bazel-generate.sh
+          if ! git diff --exit-code; then
+            echo "::error::BUILD files are stale; run ./scripts/bazel-generate.sh and commit the result."
+            exit 1
+          fi
+
+      - name: Bazel build and test
+        run: bazelisk test //... --test_output=errors --verbose_test_summary
