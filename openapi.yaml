@@ -7,7 +7,8 @@ info:
     The list and detail endpoints serve server-rendered HTML pages (the UI is
     HTMX-driven); `create`, `update`, and `delete` accept either JSON or form
     encoding and return JSON. Pass `HX-Request: true` on `update`/`delete` to
-    receive the HTMX partials the UI uses instead of JSON.
+    receive the HTMX partials the UI uses instead of JSON. The collected-data
+    endpoints (photos, reviews, metadata) always speak JSON.
   version: 1.0.0
   contact:
     name: Bumped maintainers
@@ -21,6 +22,8 @@ tags:
     description: Health check and entry points
   - name: restaurants
     description: Restaurant list, detail, and mutations
+  - name: collected-data
+    description: Photos, reviews, and metadata collected about individual restaurants
 
 paths:
   /ping:
@@ -256,6 +259,294 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/restaurant/{id}/photos:
+    get:
+      tags: [collected-data]
+      summary: List a restaurant's photos
+      description: Returns the restaurant's photos as JSON, ordered by id.
+      operationId: listRestaurantPhotos
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Photos ordered by id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantPhoto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [collected-data]
+      summary: Add a photo to a restaurant
+      description: |
+        The image arrives either as an uploaded file (multipart field
+        `file`) or as a source `url`; when both are present the uploaded
+        file becomes the stored copy and the URL is kept as provenance.
+        With `MEDIA_DIR` configured, URL-only photos trigger a best-effort
+        background download, so `path` may be empty in the 201 response and
+        filled in later. File uploads require `MEDIA_DIR`; URL-only photos
+        are accepted without it. Client-supplied filenames are ignored,
+        stored copies get generated names, and only jpeg, png, webp, and
+        gif up to 15 MB are accepted.
+      operationId: createRestaurantPhoto
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/RestaurantPhotoCreateForm"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/RestaurantPhotoCreateForm"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantPhotoCreate"
+      responses:
+        "201":
+          description: Photo created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantPhoto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          $ref: "#/components/responses/NotConfigured"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/photo/{id}/image:
+    get:
+      tags: [collected-data]
+      summary: Fetch a photo's image bytes
+      description: |
+        Serves the photo from Bumped storage when a local copy exists, so
+        every frontend — web pages, CLI tools, and terminal clients that
+        render inline images — has one stable origin. When no local copy
+        exists (MEDIA_DIR unset, or the background download has not landed
+        yet), the request redirects to the photo's source URL.
+      operationId: getPhotoImage
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        "302":
+          description: Redirects to the photo's source URL when no local copy exists
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Photo not found, or it has neither a stored image nor a source URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/photo/{id}:
+    delete:
+      tags: [collected-data]
+      summary: Delete a photo
+      description: Removes the photo row and its stored file, when one exists.
+      operationId: deletePhoto
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Photo deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/restaurant/{id}/reviews:
+    get:
+      tags: [collected-data]
+      summary: List a restaurant's reviews
+      description: Returns the restaurant's reviews as JSON, ordered by id.
+      operationId: listRestaurantReviews
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Reviews ordered by id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantReview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [collected-data]
+      summary: Add a review to a restaurant
+      description: |
+        `author` and `body` are required; `rating` is optional (integer
+        0–5, where 0 means unrated); `source_url` optionally attributes
+        where the review was collected from.
+      operationId: createRestaurantReview
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantReviewCreate"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/RestaurantReviewCreateForm"
+      responses:
+        "201":
+          description: Review created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantReview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/review/{id}:
+    delete:
+      tags: [collected-data]
+      summary: Delete a review
+      description: Removes the review row.
+      operationId: deleteReview
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Review deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/restaurant/{id}/metadata:
+    get:
+      tags: [collected-data]
+      summary: List a restaurant's metadata
+      description: Returns the restaurant's key/value metadata as JSON, ordered by id.
+      operationId: listRestaurantMetadata
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Metadata ordered by id
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [collected-data]
+      summary: Set a metadata key
+      description: Upserts a key/value pair; posting a key the restaurant already has replaces its value.
+      operationId: upsertRestaurantMetadata
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantMetadataUpsert"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/RestaurantMetadataUpsert"
+      responses:
+        "200":
+          description: Metadata stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/metadata/{id}:
+    delete:
+      tags: [collected-data]
+      summary: Delete a metadata key
+      description: Removes the metadata row.
+      operationId: deleteMetadata
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Metadata deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     Id:
@@ -263,6 +554,15 @@ components:
       in: path
       required: true
       description: Restaurant id (positive integer)
+      schema:
+        type: integer
+        minimum: 1
+
+    ItemId:
+      name: id
+      in: path
+      required: true
+      description: Photo, review, or metadata id (positive integer)
       schema:
         type: integer
         minimum: 1
@@ -472,6 +772,178 @@ components:
           items:
             type: string
 
+    RestaurantPhoto:
+      type: object
+      description: |
+        A photo collected for a restaurant. `url` points at the original
+        source; `path` is the generated filename of Bumped's own stored copy
+        under MEDIA_DIR (empty until a local copy exists, or permanently
+        empty when MEDIA_DIR is unset). `source` records which agent or
+        system collected it.
+      required: [id, restaurant_id, url, path, caption, source, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        restaurant_id:
+          type: integer
+          example: 1
+        url:
+          type: string
+          example: https://example.com/dining-room.jpg
+        path:
+          type: string
+          example: 3f2a8c1b9d4e4f6a7b8c9d0e1f2a3b4c.png
+        caption:
+          type: string
+          example: The dining room at dusk
+        source:
+          type: string
+          example: research-agent
+        created_at:
+          type: string
+          description: UTC timestamp assigned by the database.
+          example: "2026-01-15 12:00:00"
+
+    RestaurantPhotoCreate:
+      type: object
+      description: JSON body for adding a photo (JSON cannot carry files; use multipart/form-data for uploads).
+      required: [url]
+      properties:
+        url:
+          type: string
+          minLength: 1
+          description: http(s) URL of the image.
+        caption:
+          type: string
+        source:
+          type: string
+
+    RestaurantPhotoCreateForm:
+      type: object
+      description: |
+        Form or multipart body for adding a photo. Either `file` (an image
+        upload, max 15 MB, jpeg/png/webp/gif) or `url` is required; when
+        both are present the file becomes the stored copy and `url` is kept
+        as provenance.
+      properties:
+        file:
+          type: string
+          format: binary
+        url:
+          type: string
+        caption:
+          type: string
+        source:
+          type: string
+
+    RestaurantReview:
+      type: object
+      description: A review collected for a restaurant. A rating of 0 means unrated.
+      required: [id, restaurant_id, author, rating, body, source_url, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        restaurant_id:
+          type: integer
+          example: 1
+        author:
+          type: string
+          example: Casey Kim
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 4
+        body:
+          type: string
+          example: Exceptional tasting menu; the wine pairings were spot on.
+        source_url:
+          type: string
+          example: https://review.example/r/1
+        created_at:
+          type: string
+          description: UTC timestamp assigned by the database.
+          example: "2026-01-15 12:00:00"
+
+    RestaurantReviewCreate:
+      type: object
+      description: JSON body for adding a review.
+      required: [author, body]
+      properties:
+        author:
+          type: string
+          minLength: 1
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+        body:
+          type: string
+          minLength: 1
+        source_url:
+          type: string
+
+    RestaurantReviewCreateForm:
+      type: object
+      description: Form-encoded body for adding a review.
+      required: [author, body]
+      properties:
+        author:
+          type: string
+        rating:
+          type: string
+          description: Integer 0–5; 0 means unrated.
+          pattern: "^[0-5]$"
+        body:
+          type: string
+        source_url:
+          type: string
+
+    RestaurantMetadata:
+      type: object
+      description: One free-form key/value pair collected for a restaurant. Keys are unique per restaurant.
+      required: [id, restaurant_id, key, value, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        restaurant_id:
+          type: integer
+          example: 1
+        key:
+          type: string
+          example: parking
+        value:
+          type: string
+          example: street only after 6pm
+        created_at:
+          type: string
+          description: UTC timestamp assigned by the database.
+          example: "2026-01-15 12:00:00"
+
+    RestaurantMetadataUpsert:
+      type: object
+      description: Sets a metadata key; posting an existing key replaces its value. Accepted as JSON or form encoding.
+      required: [key]
+      properties:
+        key:
+          type: string
+          minLength: 1
+        value:
+          type: string
+
+    DeleteResult:
+      type: object
+      required: [id, deleted]
+      properties:
+        id:
+          type: integer
+        deleted:
+          type: boolean
+          enum: [true]
+
     Error:
       type: object
       required: [error]
@@ -489,6 +961,18 @@ components:
             $ref: "#/components/schemas/Error"
     NotFound:
       description: Restaurant not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ItemNotFound:
+      description: Item not found (unknown photo, review, or metadata id)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotConfigured:
+      description: Operation requires server configuration that is absent (photo file uploads require MEDIA_DIR)
       content:
         application/json:
           schema:

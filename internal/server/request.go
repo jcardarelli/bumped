@@ -125,6 +125,15 @@ func requiredValue(field *string, name string) (string, error) {
 	return strings.TrimSpace(*field), nil
 }
 
+// postFormString returns the first value for key from a parsed form, or
+// the empty string when absent.
+func postFormString(form map[string][]string, key string) string {
+	if values, ok := form[key]; ok && len(values) > 0 {
+		return strings.TrimSpace(values[0])
+	}
+	return ""
+}
+
 func optionalValue(field *string) string {
 	if field == nil {
 		return ""

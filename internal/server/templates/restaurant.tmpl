@@ -31,13 +31,38 @@
 	{{if .Photos}}
 	<div>
 		<h2>Photos</h2>
-		<ul>{{range .Photos}}<li>{{.}}</li>{{end}}</ul>
+		<ul class="gallery">
+			{{range .Photos}}
+			<li>
+				<a href="/api/v1/photo/{{.ID}}/image" target="_blank" rel="noopener noreferrer"><img src="/api/v1/photo/{{.ID}}/image" alt="{{if .Caption}}{{.Caption}}{{else}}{{$.Name}} photo{{end}}" loading="lazy"></a>
+				{{if .Caption}}<span>{{.Caption}}</span>{{end}}
+			</li>
+			{{end}}
+		</ul>
 	</div>
 	{{end}}
 	{{if .Menus}}
 	<div>
 		<h2>Menus</h2>
 		<ul>{{range .Menus}}<li>{{.}}</li>{{end}}</ul>
+	</div>
+	{{end}}
+	{{if .Reviews}}
+	<div>
+		<h2>Reviews</h2>
+		{{range .Reviews}}
+		<article>
+			<header><strong>{{.Author}}</strong>{{if .Rating}} &middot; {{.Rating}}/5{{end}}</header>
+			<p>{{.Body}}</p>
+			{{if .SourceURL}}<p><a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Source</a></p>{{end}}
+		</article>
+		{{end}}
+	</div>
+	{{end}}
+	{{if .Metadata}}
+	<div>
+		<h2>Details</h2>
+		<dl>{{range .Metadata}}<dt>{{.Key}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
 	</div>
 	{{end}}
 	<div>

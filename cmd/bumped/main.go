@@ -23,6 +23,11 @@ func main() {
 	}
 	defer restaurantStore.Close()
 
+	if mediaDir := os.Getenv("MEDIA_DIR"); mediaDir != "" {
+		restaurantStore.SetMediaDir(mediaDir)
+		log.Printf("Photo storage enabled (media dir %s)", mediaDir)
+	}
+
 	embedder, err := embed.FromEnv()
 	if err != nil {
 		log.Fatal("Error configuring embeddings:", err)

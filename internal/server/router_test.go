@@ -277,8 +277,19 @@ func TestRestaurantDetailPageShowsDetailFields(t *testing.T) {
 	assert.Contains(t, page, "Tue-Sun 5-10pm")
 	assert.Contains(t, page, "Alice")
 	assert.Contains(t, page, "Bob")
-	assert.Contains(t, page, "room.jpg")
 	assert.Contains(t, page, "dinner.pdf")
+
+	// Photos render from the collected-data tables rather than the legacy
+	// string list, so a typed photo is what shows up on the page.
+	photoBody, _ := json.Marshal(map[string]string{"url": "https://example.com/room.jpg", "caption": "The room"})
+	writer = performRequest(router, http.MethodPost, "/api/v1/restaurant/1/photos", "application/json", photoBody, nil)
+	requireStatus(t, writer, http.StatusCreated)
+
+	writer = performRequest(router, http.MethodGet, "/api/v1/restaurant/1", "", nil, nil)
+	requireStatus(t, writer, http.StatusOK)
+	page = writer.Body.String()
+	assert.Contains(t, page, `<img src="/api/v1/photo/`)
+	assert.Contains(t, page, "The room")
 
 	// Restaurants without the detail fields should not render their sections.
 	plain := createTestRestaurant(t, router)

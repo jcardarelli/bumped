@@ -117,6 +117,17 @@ func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// restaurantDetailView feeds the detail template. The embedded Restaurant
+// keeps the template's existing .Name/.Chef field access working; the outer
+// Photos slice deliberately shadows the legacy Restaurant.Photos strings so
+// the page renders the first-class photo records instead of plain URLs.
+type restaurantDetailView struct {
+	store.Restaurant
+	Photos   []store.RestaurantPhoto
+	Reviews  []store.RestaurantReview
+	Metadata []store.RestaurantMetadata
+}
+
 func (h *restaurantHandler) getRestaurantByIDHTML(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r.PathValue("id"))
 	if err != nil {
@@ -135,7 +146,31 @@ func (h *restaurantHandler) getRestaurantByIDHTML(w http.ResponseWriter, r *http
 		return
 	}
 
-	h.render(w, http.StatusOK, "templates/restaurant.tmpl", restaurant)
+	photos, err := h.store.ListPhotos(id)
+	if err != nil {
+		log.Println("Error retrieving photos:", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	reviews, err := h.store.ListReviews(id)
+	if err != nil {
+		log.Println("Error retrieving reviews:", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	metadatas, err := h.store.ListMetadata(id)
+	if err != nil {
+		log.Println("Error retrieving metadata:", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+
+	h.render(w, http.StatusOK, "templates/restaurant.tmpl", restaurantDetailView{
+		Restaurant: restaurant,
+		Photos:     photos,
+		Reviews:    reviews,
+		Metadata:   metadatas,
+	})
 }
 
 func (h *restaurantHandler) createRestaurant(w http.ResponseWriter, r *http.Request) {

@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS restaurants (
 );
 ```
 
+## Collected Restaurant Data
+
+- **Tables**: `restaurant_photos`, `restaurant_reviews`, and `restaurant_metadata` (migration `00005`) hold data agents/operators collect per restaurant. All queries live in `internal/store/items.go`; deleting a restaurant removes its rows and stored photo files explicitly in one transaction (SQLite does not enforce the FK clauses unless the pragma is enabled).
+- **Photos are first-class**: rows carry a source `url` plus an optional generated `path` for Bumped's own copy. File bytes never go in SQLite; they live under `MEDIA_DIR` (env var, unset = url-only mode) via `internal/media`. `GET /api/v1/photo/{id}/image` serves local bytes when present and otherwise redirects to the source URL, giving web and image-capable terminal frontends one stable origin. URL-only photos kick off a best-effort background download (same pattern as embeddings).
+- **Legacy `photos` column**: migration `00006` backfilled existing `restaurants.photos` JSON URLs into `restaurant_photos` (source `legacy`). The column remains part of the Restaurant API contract, but the detail page renders only the typed rows; new ingestion should use the photos API.
+
 ## Search & Embeddings
 
 - **Keyword search**: an FTS5 external-content index (`restaurant_search`, migration `00003`) over the `search_text` column. `store.Create`/`Update` maintain `search_text` via `searchDoc`; SQL triggers mirror it into the index, so writes from the server *and* the CLI stay searchable. Migration `00003` backfills legacy rows **before** creating the triggers and bulk-loads the index — that ordering is load-bearing (firing the update trigger's `'delete'` command for never-indexed row ids corrupts the database); see the comment in the migration.

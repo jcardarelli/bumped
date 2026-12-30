@@ -107,6 +107,7 @@ func searchDoc(r Restaurant) string {
 type Store struct {
 	db       *sql.DB
 	embedder embed.Embedder // optional; see SetEmbedder and embed.go
+	mediaDir string         // optional; see SetMediaDir and items.go
 }
 
 // Open opens the SQLite database at path and applies pending migrations.
@@ -309,10 +310,47 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 	return current, nil
 }
 
-// Delete removes a restaurant by ID, returning ErrNotFound when nothing was
-// deleted.
+// Delete removes a restaurant by ID and all of its collected data (photos,
+// reviews, metadata), returning ErrNotFound when nothing was deleted.
+// SQLite does not enforce the tables' FOREIGN KEY clauses unless the
+// foreign_keys pragma is enabled, so child rows are removed explicitly in
+// one transaction; stored photo files are deleted afterwards, best-effort.
 func (s *Store) Delete(id int) error {
-	result, err := s.db.Exec("DELETE FROM restaurants WHERE id = ?", id)
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var photoPaths []string
+	rows, err := tx.Query("SELECT path FROM restaurant_photos WHERE restaurant_id = ? AND path <> ''", id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			rows.Close()
+			return err
+		}
+		photoPaths = append(photoPaths, path)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	// The table list is fixed package-private data, safe to interpolate.
+	for _, table := range []string{"restaurant_photos", "restaurant_reviews", "restaurant_metadata"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE restaurant_id = ?", id); err != nil {
+			return err
+		}
+	}
+
+	result, err := tx.Exec("DELETE FROM restaurants WHERE id = ?", id)
 	if err != nil {
 		return err
 	}
@@ -322,6 +360,13 @@ func (s *Store) Delete(id int) error {
 	}
 	if rowsAffected == 0 {
 		return ErrNotFound
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, path := range photoPaths {
+		s.removeMediaFile(path)
 	}
 	return nil
 }
