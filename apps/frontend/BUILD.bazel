@@ -29,51 +29,51 @@ genrule(
 # tsc --noEmit over the same inputs the editor and `pnpm run typecheck` see.
 js_test(
     name = "typecheck",
-    entry_point = "bazel/typecheck.mjs",
     chdir = "apps/frontend",
     data = glob(["src/**"]) + [
-        ":node_modules",
         "tsconfig.json",
         "vite.config.ts",
+        ":node_modules",
     ],
+    entry_point = "bazel/typecheck.mjs",
 )
 
 # The real production bundle (`vite build`), catching bundler/plugin breaks
 # that type checking misses. Output is discarded; failure is the signal.
 js_test(
     name = "build_spa",
-    entry_point = "bazel/build_spa.mjs",
     chdir = "apps/frontend",
     data = glob(["src/**"]) + [
-        ":node_modules",
         "index.html",
         "package.json",
         "tsconfig.json",
         "vite.config.ts",
+        ":node_modules",
     ],
+    entry_point = "bazel/build_spa.mjs",
 )
 
 # Fails when the committed generated client (src/api/schema.d.ts) drifts from
 # openapi.yaml — regenerates it in TEST_TMPDIR and compares byte-for-byte.
 js_test(
     name = "generated_client_up_to_date",
-    entry_point = "bazel/generated_client_up_to_date.mjs",
     chdir = "apps/frontend",
     data = [
+        "src/api/schema.d.ts",
         ":contract_files",
         ":node_modules",
-        "src/api/schema.d.ts",
     ],
+    entry_point = "bazel/generated_client_up_to_date.mjs",
 )
 
 # Spectral contract lint (replaces the old openapi.yml workflow step); the
 # ruleset (.spectral.yaml at the repo root) is discovered next to the spec.
 js_test(
     name = "openapi_lint",
-    entry_point = "bazel/openapi_lint.mjs",
     chdir = "apps/frontend",
     data = [
         ":contract_files",
         ":node_modules",
     ],
+    entry_point = "bazel/openapi_lint.mjs",
 )
