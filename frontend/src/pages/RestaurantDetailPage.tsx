@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { components } from "../api/schema";
 import { client } from "../api/client";
+import { safeUrl } from "../lib/url";
 
 type Restaurant = components["schemas"]["Restaurant"];
 type Photo = components["schemas"]["RestaurantPhoto"];
@@ -66,9 +67,9 @@ export default function RestaurantDetailPage() {
       </p>
       <header className="mb-6">
         <h1 className="text-3xl font-bold">
-          {restaurant.website ? (
+          {safeUrl(restaurant.website) ? (
             <a
-              href={restaurant.website}
+              href={safeUrl(restaurant.website)!}
               target="_blank"
               rel="noopener noreferrer"
               className="text-blue-700 hover:text-blue-900"
@@ -146,14 +147,19 @@ export default function RestaurantDetailPage() {
               <p className="mt-1">{review.body}</p>
               {review.source_url && (
                 <p className="mt-1 text-sm">
-                  <a
-                    href={review.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-700 underline hover:text-blue-900"
-                  >
-                    Source
-                  </a>
+                  {safeUrl(review.source_url) ? (
+                    <a
+                      href={safeUrl(review.source_url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-700 underline hover:text-blue-900"
+                    >
+                      Source
+                    </a>
+                  ) : (
+                    // Unsafe or unparseable: show the value as inert text.
+                    <span className="break-all text-neutral-500">{review.source_url}</span>
+                  )}
                 </p>
               )}
             </article>
