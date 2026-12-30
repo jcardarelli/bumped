@@ -8,7 +8,7 @@ Bumped requires Go 1.27+ and uses SQLite through pure-Go `modernc.org/sqlite` (n
 
 ```sh
 # Run the server (creates the database if it does not exist)
-DB=/tmp/bumped.db go run ./cmd/bumped
+DB=/tmp/bumped.db go run ./apps/api/cmd/bumped
 
 # Verify changes before opening a pull request
 gofmt -w <changed-go-files>
@@ -47,7 +47,7 @@ helm template bumped helm/bumped --set persistence.enabled=false,ingress.enabled
 
 When adding or changing persisted fields:
 
-- Add a goose migration in `migrations/` (do not edit migrations that may already have run).
+- Add a goose migration in `libs/migrations/` (do not edit migrations that may already have run).
 - Update SQL queries and `scanRestaurant` where relevant.
 - Always write all columns explicitly in inserts/updates, since pre-goose databases may have nullable detail columns.
 - Call out the migration and rollout impact in the pull request's Deployment Notes.
@@ -56,7 +56,7 @@ When adding or changing persisted fields:
 
 The public API contract lives in [`openapi.yaml`](../openapi.yaml) at the repository root. When adding, removing, or changing a route or a request/response field:
 
-- Update `openapi.yaml` in the same pull request — `go test ./...` fails when the router and the spec drift apart (`TestOpenAPISpecMatchesRoutes` in `internal/server/openapi_test.go`).
+- Update `openapi.yaml` in the same pull request — `go test ./...` fails when the router and the spec drift apart (`TestOpenAPISpecMatchesRoutes` in `apps/api/internal/server/openapi_test.go`).
 - The OpenAPI workflow lints the spec with Spectral (warnings fail the build). Run it locally with:
 
 ```sh

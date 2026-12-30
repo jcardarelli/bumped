@@ -6,37 +6,39 @@ Go 1.27 API (standard-library `net/http`) backed by SQLite via `modernc.org/sqli
 
 This repo hosts more than one codebase; keep them cleanly separated so toolchains never bleed into each other:
 
-- **Go API server** lives at the repository root (`cmd/`, `internal/`, `go.mod`). It does not move.
-- **`frontend/`**: React + Vite SPA with its own `package.json`, installed with **pnpm** (version pinned via `packageManager`; use `pnpm install`, `pnpm run <script>`). Typed API client generated from `openapi.yaml` via `pnpm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
+- **`apps/api`**: the Go API server (`apps/api/cmd/bumped` entry point plus app-private `apps/api/internal/server`).
+- **`apps/cli`**: the `bumped-cli` command.
+- **`apps/frontend`**: React + Vite SPA with its own `package.json`, installed with **pnpm** (version pinned via `packageManager`; use `pnpm install`, `pnpm run <script>`). Typed API client generated from `openapi.yaml` via `pnpm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
+- **`libs/`**: Go packages shared across apps — `store` (model + SQLite access + migration bootstrap), `embed`, `media`, and `migrations` (goose files, embedded). One module rooted at `go.mod` covers all of it.
 - **`services/`**: future non-Go services, one directory per service with its own manifests (see `services/README.md`). New polyglot code goes here, never under the root Go module.
 - **Root `package.json`**: CI tooling only (semantic-release, Danger) — do not add application dependencies to it.
 - **Contracts**: `openapi.yaml` at the root is the single cross-service interface. Services integrate through generated clients and HTTP, never by importing another service's source across language boundaries.
 - **CI**: every codebase gets its own path-filtered workflow (`go-ci.yml`, `frontend.yml`, …); keep workflows scoped to their slice rather than building everything on every change.
 
-The layout is deliberately build-tool agnostic (one self-contained directory per codebase, contracts at the root) so it can migrate to Bazel later without restructuring: each service directory would become a package boundary, and the contract-first rule maps directly onto Bazel targets.
+The layout is deliberately Bazel-ready: every app and every shared library is a self-contained directory (a future BUILD/package boundary), contracts stay at the root, and cross-language integration remains contract-only. The next migration step is introducing Bazel itself (bazelisk + rules_go/rules_js or aspect tooling + Gazelle-style BUILD generation), adopted directory-by-directory.
 
 ## Project Architecture
 
-- **Main Entry Point**: `cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `internal/server` (`package server`).
-- **Routing**: Routes are declared once in the route table in `internal/server/router.go` (`restaurantHandler.routes`) and registered by `NewRouter(restaurantStore)`; `main()`, the tests, and the OpenAPI sync test all consume that single table (stdlib `ServeMux` cannot enumerate registered routes).
-- **Shared Data Layer**: `internal/store` owns the `Restaurant` model, the SQLite queries, row scanning, list-field encoding, and migration bootstrapping (`store.Open`). Both `internal/server` (HTTP) and `cmd/bumped-cli` consume it; schema- and query-level changes belong there once, never duplicated in a handler or command.
-- **Templates**: HTML templates are located in `internal/server/templates/` and embedded into the binary via `go:embed` (`templateFiles` in `internal/server/templates.go`), so the binary does not depend on the working directory.
-- **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`migrations/`).
+- **Main Entry Point**: `apps/api/cmd/bumped/main.go` is the thin entry point that reads `DB`, opens the database, builds the router, and starts the server. Server code lives in `apps/api/internal/server` (`package server`).
+- **Routing**: Routes are declared once in the route table in `apps/api/internal/server/router.go` (`restaurantHandler.routes`) and registered by `NewRouter(restaurantStore)`; `main()`, the tests, and the OpenAPI sync test all consume that single table (stdlib `ServeMux` cannot enumerate registered routes).
+- **Shared Data Layer**: `libs/store` owns the `Restaurant` model, the SQLite queries, row scanning, list-field encoding, and migration bootstrapping (`store.Open`). Both `apps/api/internal/server` (HTTP) and `apps/cli/cmd/bumped-cli` consume it; schema- and query-level changes belong there once, never duplicated in a handler or command.
+- **Templates**: HTML templates are located in `apps/api/internal/server/templates/` and embedded into the binary via `go:embed` (`templateFiles` in `apps/api/internal/server/templates.go`), so the binary does not depend on the working directory.
+- **Database**: Uses SQLite. The database file path must be provided via the `DB` environment variable. Schema migrations are managed with [goose](https://github.com/pressly/goose) and embedded in the binary (`libs/migrations/`).
 
 ## Data Model & Schema
 
 ### `Restaurant` Struct
-The `Restaurant` struct lives in `internal/store` (`store.Restaurant`); its JSON tags feed both API responses and `bumped-cli --json` output.
+The `Restaurant` struct lives in `libs/store` (`store.Restaurant`); its JSON tags feed both API responses and `bumped-cli --json` output.
 
 All `Restaurant` fields are persisted to SQLite:
 - **Scalar fields**: `id`, `name`, `stars`, `address`, `chef`, `state`, `website`, `info`, `hours`.
 - **List fields** (`staff`, `photos`, `menus`): stored as JSON-encoded `TEXT` columns and decoded in `scanRestaurant`.
-- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `migrations/` and update the column list, scanner, INSERT, and UPDATE in `internal/store/store.go` — that is now the single place both the API and CLI read from. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
+- **Note**: When adding new fields to the `Restaurant` struct, you **MUST** also add a goose migration in `libs/migrations/` and update the column list, scanner, INSERT, and UPDATE in `libs/store/store.go` — that is now the single place both the API and CLI read from. Follow the `bumped-db` skill (`.agents/skills/bumped-db/SKILL.md`, also invocable as `/skill:bumped-db`) for the full field-change checklist.
 
 ### SQLite Schema
-Migrations run automatically on startup. The base `restaurants` table is created by `migrations/00001_create_restaurants.sql`, and `migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
+Migrations run automatically on startup. The base `restaurants` table is created by `libs/migrations/00001_create_restaurants.sql`, and `libs/migrations/00002_ensure_restaurant_detail_columns.go` backfills `hours`, `staff`, `photos`, and `menus` on databases created before goose.
 
-**Note**: on pre-goose databases that already had the four detail columns, those columns stay nullable (SQLite cannot tighten constraints in place) and their `NULL` values are backfilled to `''`; databases missing them get `NOT NULL DEFAULT ''` columns. Always write all columns explicitly, as the `INSERT` in `internal/server/handlers.go` does.
+**Note**: on pre-goose databases that already had the four detail columns, those columns stay nullable (SQLite cannot tighten constraints in place) and their `NULL` values are backfilled to `''`; databases missing them get `NOT NULL DEFAULT ''` columns. Always write all columns explicitly, as the `INSERT` in `apps/api/internal/server/handlers.go` does.
 ```sql
 CREATE TABLE IF NOT EXISTS restaurants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,30 +58,30 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 ## Collected Restaurant Data
 
-- **Tables**: `restaurant_photos`, `restaurant_reviews`, and `restaurant_metadata` (migration `00005`) hold data agents/operators collect per restaurant. All queries live in `internal/store/items.go`; deleting a restaurant removes its rows and stored photo files explicitly in one transaction (SQLite does not enforce the FK clauses unless the pragma is enabled).
-- **Photos are first-class**: rows carry a source `url` plus an optional generated `path` for Bumped's own copy. File bytes never go in SQLite; they live under `MEDIA_DIR` (env var, unset = url-only mode) via `internal/media`. `GET /api/v1/photo/{id}/image` serves local bytes when present and otherwise redirects to the source URL, giving web and image-capable terminal frontends one stable origin. URL-only photos kick off a best-effort background download (same pattern as embeddings).
+- **Tables**: `restaurant_photos`, `restaurant_reviews`, and `restaurant_metadata` (migration `00005`) hold data agents/operators collect per restaurant. All queries live in `libs/store/items.go`; deleting a restaurant removes its rows and stored photo files explicitly in one transaction (SQLite does not enforce the FK clauses unless the pragma is enabled).
+- **Photos are first-class**: rows carry a source `url` plus an optional generated `path` for Bumped's own copy. File bytes never go in SQLite; they live under `MEDIA_DIR` (env var, unset = url-only mode) via `libs/media`. `GET /api/v1/photo/{id}/image` serves local bytes when present and otherwise redirects to the source URL, giving web and image-capable terminal frontends one stable origin. URL-only photos kick off a best-effort background download (same pattern as embeddings).
 - **Legacy `photos` column**: migration `00006` backfilled existing `restaurants.photos` JSON URLs into `restaurant_photos` (source `legacy`). The column remains part of the Restaurant API contract, but the detail page renders only the typed rows; new ingestion should use the photos API.
 
 ## Search & Embeddings
 
 - **Keyword search**: an FTS5 external-content index (`restaurant_search`, migration `00003`) over the `search_text` column. `store.Create`/`Update` maintain `search_text` via `searchDoc`; SQL triggers mirror it into the index, so writes from the server *and* the CLI stay searchable. When FTS5 recalls nothing, `store.Search` falls back to a LIKE substring scan over `search_text` (escaped wildcards, name-hits ranked first) so partial terms still match. Migration `00003` backfills legacy rows **before** creating the triggers and bulk-loads the index — that ordering is load-bearing (firing the update trigger's `'delete'` command for never-indexed row ids corrupts the database); see the comment in the migration.
-- **Semantic search**: `internal/embed` provides the providers (OpenAI-compatible HTTP, Ollama; configured via `EMBED_PROVIDER`/`EMBED_MODEL`/`EMBED_BASE_URL`/`OPENAI_API_KEY`, unset = disabled) plus float32 pack/unpack and cosine helpers. Migration `00004` adds machine-managed `embedding`/`embedding_model` columns — deliberately **not** part of the `Restaurant` struct or the API contract.
-- **Search pipeline**: `store.SearchRanked(ctx, query, mode, limit)` implements keyword/semantic/hybrid modes; hybrid fuses both recalls with Reciprocal Rank Fusion (k=60) and degrades to keyword-only when no embedder is configured or embedding fails. `cmd/bumped/main.go` wires the embedder and runs `BackfillEmbeddings` at startup; create/update enqueue best-effort background re-embeds.
+- **Semantic search**: `libs/embed` provides the providers (OpenAI-compatible HTTP, Ollama; configured via `EMBED_PROVIDER`/`EMBED_MODEL`/`EMBED_BASE_URL`/`OPENAI_API_KEY`, unset = disabled) plus float32 pack/unpack and cosine helpers. Migration `00004` adds machine-managed `embedding`/`embedding_model` columns — deliberately **not** part of the `Restaurant` struct or the API contract.
+- **Search pipeline**: `store.SearchRanked(ctx, query, mode, limit)` implements keyword/semantic/hybrid modes; hybrid fuses both recalls with Reciprocal Rank Fusion (k=60) and degrades to keyword-only when no embedder is configured or embedding fails. `apps/api/cmd/bumped/main.go` wires the embedder and runs `BackfillEmbeddings` at startup; create/update enqueue best-effort background re-embeds.
 - Changing what `searchDoc` indexes does not retroactively update existing rows: they keep their old `search_text` (and embedding) until touched or re-backfilled.
 
 ## API Conventions
 
-**OpenAPI**: every route and contract must stay documented in `openapi.yaml` at the repository root. `go test ./...` verifies router/spec synchronization (`TestOpenAPISpecMatchesRoutes` in `internal/server/openapi_test.go`), and the OpenAPI CI workflow lints the document with Spectral.
+**OpenAPI**: every route and contract must stay documented in `openapi.yaml` at the repository root. `go test ./...` verifies router/spec synchronization (`TestOpenAPISpecMatchesRoutes` in `apps/api/internal/server/openapi_test.go`), and the OpenAPI CI workflow lints the document with Spectral.
 
 ### Input Methods
 **IMPORTANT**: Mutation endpoints accept **Form Data** and **JSON**. Form handling supports both plain names (`name`, `stars`, ...) and legacy `update*` prefixes; JSON uses the plain field names.
 
 - **POST `/api/v1/restaurant/create`**: Accepts form fields or JSON: `name`, `stars` (integer 0–3), `address`, `chef` (required), plus optional `state`, `website`, `info`, `hours`, `staff`, `photos`, `menus`. Returns `201` with the created `Restaurant` JSON.
 - **PATCH `/api/v1/restaurant/update/:id`**: Performs a partial update using the URL `:id` parameter (`updateId` is ignored). Accepts the same fields as create or legacy `update*` form fields (`updateName`, etc.). Returns `200` with the full updated `Restaurant` JSON, or a table-row HTML fragment when `HX-Request: true`.
-- **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `internal/server/templates/deleted.tmpl` otherwise.
+- **DELETE `/api/v1/restaurant/delete/:id`**: Uses the URL parameter `:id` via `c.Param("id")`. Returns an empty `200` for `HX-Request: true` and `apps/api/internal/server/templates/deleted.tmpl` otherwise.
 
 ### Output Methods
-- **GET `/api/v1/restaurants`, `/api/v1/restaurants/search`, and `/api/v1/restaurant/:id`** return HTML pages by default, or JSON (array of `Restaurant` / single `Restaurant`) when the `Accept` header lists `application/json` without `text/html` — see `wantsJSON` in `internal/server/response.go`; clients should send `Accept: application/json` explicitly. `/` redirects to the list and `/ping` returns `"pong"` for health checks.
+- **GET `/api/v1/restaurants`, `/api/v1/restaurants/search`, and `/api/v1/restaurant/:id`** return HTML pages by default, or JSON (array of `Restaurant` / single `Restaurant`) when the `Accept` header lists `application/json` without `text/html` — see `wantsJSON` in `apps/api/internal/server/response.go`; clients should send `Accept: application/json` explicitly. `/` redirects to the list and `/ping` returns `"pong"` for health checks.
 - **POST create** returns JSON. **PATCH update** returns JSON, or a `<tr>` fragment when `HX-Request: true`. **DELETE** returns a small HTML snippet (or empty `200` for htmx).
 
 ## Development Commands
@@ -87,8 +89,8 @@ CREATE TABLE IF NOT EXISTS restaurants (
 - **Format**: `gofmt -w <files>`
 - **Test**: `go test ./...`
 - **Vet**: `go vet ./...`
-- **Build**: `go build -o bumped ./cmd/bumped`
-- **Run**: `DB=/tmp/bumped.db go run ./cmd/bumped` (templates are embedded, so working directory is flexible)
+- **Build**: `go build -o bumped ./apps/api/cmd/bumped`
+- **Run**: `DB=/tmp/bumped.db go run ./apps/api/cmd/bumped` (templates are embedded, so working directory is flexible)
 
 ## Conventions & Best Practices
 

@@ -1,14 +1,14 @@
 #!/bin/bash
 #
-# Scaffold the next sequential goose SQL migration in migrations/.
+# Scaffold the next sequential goose SQL migration in libs/migrations/.
 #
 # Usage: new_migration.sh <description_with_underscores>
 # Example: new_migration.sh add_phone_column
-#   creates migrations/00003_add_phone_column.sql
+#   creates libs/migrations/00003_add_phone_column.sql
 #
 # SQL files are embedded automatically via //go:embed *.sql
-# (migrations/embed.go). For conditional or backfill logic, write a Go
-# migration instead; see migrations/00002_ensure_restaurant_detail_columns.go.
+# (libs/migrations/embed.go). For conditional or backfill logic, write a Go
+# migration instead; see libs/migrations/00002_ensure_restaurant_detail_columns.go.
 
 set -euo pipefail
 
@@ -24,7 +24,7 @@ if [[ ! "${name}" =~ ^[a-z0-9_]+$ ]]; then
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-migrations="$(cd "${script_dir}/../../../.." && pwd)/migrations"
+migrations="$(cd "${script_dir}/../../../.." && pwd)/libs/migrations"
 if [[ ! -d "${migrations}" ]]; then
   echo "error: migrations directory not found at ${migrations}" >&2
   exit 1

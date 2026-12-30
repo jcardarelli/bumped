@@ -11,24 +11,24 @@ Every persisted `Restaurant` field must appear in all seven places below. A fiel
 
 Work top to bottom; each step names the file that owns it.
 
-1. **Struct + scan** — `internal/server/restaurant.go`
+1. **Struct + scan** — `libs/store/store.go`
    - Add `Phone string` with a `json:"phone"` tag to `Restaurant`.
    - Append `phone` to the `restaurantColumns` constant; the `scanner.Scan(...)` argument order in `scanRestaurant` must match that list exactly.
-2. **Migration** — `migrations/`
+2. **Migration** — `libs/migrations/`
    - Run `scripts/new_migration.sh add_phone_column` (relative to this skill directory) to scaffold the next sequential goose file. It follows the repo's shell style convention (Google shell style; see **Shell Scripts** in `AGENTS.md`) — match it if you extend the script.
    - Up: `ALTER TABLE restaurants ADD COLUMN phone TEXT NOT NULL DEFAULT '';`
    - Down: `ALTER TABLE restaurants DROP COLUMN phone;`
-   - New `*.sql` files are embedded automatically (`//go:embed *.sql` in `migrations/embed.go`); no registration step. For conditional or backfill logic, follow the Go-migration pattern of `00002_ensure_restaurant_detail_columns.go` instead.
-3. **Request parsing** — `internal/server/request.go`
+   - New `*.sql` files are embedded automatically (`//go:embed *.sql` in `libs/migrations/embed.go`); no registration step. For conditional or backfill logic, follow the Go-migration pattern of `00002_ensure_restaurant_detail_columns.go` instead.
+3. **Request parsing** — `apps/api/internal/server/request.go`
    - Add `Phone *string` to both `restaurantFields` and `jsonRestaurantFields` (JSON tag `phone`).
    - Form path: `Phone: firstPostForm(c, "phone", "updatePhone")`.
    - JSON path: copy `Phone: payload.Phone` into the returned `restaurantFields`.
-4. **Handlers** — `internal/server/handlers.go`
+4. **Handlers** — `apps/api/internal/server/handlers.go`
    - `createRestaurant`: `phone := optionalValue(fields.Phone)` (or `requiredValue` for required fields); add the column, one `?`, and the argument to the INSERT — placeholder count must equal argument count; add `Phone: phone` to the `Restaurant` literal in the 201 response.
    - `updateRestaurant`: add an `if fields.Phone != nil { ... }` block; add the column and `?` to the UPDATE SET clause.
-5. **Templates** — `internal/server/templates/`
-   - `restaurant.tmpl` renders the detail page; add the field where it belongs. Templates are embedded via `go:embed` (`internal/server/templates.go`), so no path changes are needed.
-6. **Tests** — `internal/server/`
+5. **Templates** — `apps/api/internal/server/templates/`
+   - `restaurant.tmpl` renders the detail page; add the field where it belongs. Templates are embedded via `go:embed` (`apps/api/internal/server/templates.go`), so no path changes are needed.
+6. **Tests** — `apps/api/internal/server/`
    - `migration_test.go`: add the column name to the expected list in `TestFreshDatabaseHasAllColumnsAndMigrationHistory`.
    - `router_test.go`: extend `TestRestaurantCRUD` / `TestCreateJSON` for a create + update round-trip.
 7. **Verify**

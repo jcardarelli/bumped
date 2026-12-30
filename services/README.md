@@ -1,8 +1,9 @@
 # services/
 
 Home for non-Go services in the bumped monorepo (e.g. ingest workers,
-sidecars written in languages other than Go). The default Go API server
-lives at the repository root (`cmd/`, `internal/`) and does not move here.
+sidecars written in languages other than Go). Existing code lives under
+`apps/` (api, cli, frontend) with shared Go packages in `libs/`; new
+non-Go services go here, not into those trees.
 
 ## Conventions
 
@@ -15,7 +16,7 @@ lives at the repository root (`cmd/`, `internal/`) and does not move here.
   a future Bazel migration can adopt package-by-package.
 - Services communicate only through the shared contracts at the repository
   root (`openapi.yaml` today). Consumers generate typed clients from the
-  spec (see `frontend/package.json` → `gen:api`) and commit the generated
+  spec (see `apps/frontend/package.json` → `gen:api`) and commit the generated
   output; importing another service's source code across a language boundary
   is not allowed.
 - Each service gets its own path-filtered CI workflow under

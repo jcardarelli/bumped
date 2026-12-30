@@ -2,7 +2,7 @@
 
 Organizational notes on building agent-driven data collection for Bumped. Captured 2026-12-29; these are candidate directions, not commitments.
 
-The storage layer is described in PR #62 (`restaurant_photos`, `restaurant_reviews`, `restaurant_metadata` in migration 00005; legacy photo backfill in 00006; `internal/media` + `MEDIA_DIR` photo ownership; the uniform `GET /api/v1/photo/{id}/image` endpoint), which is still open and unmerged. Everything below assumes that work lands and builds on top of it. The API surface is deliberately dumb (rows in, rows out); the leverage is in what surrounds it.
+The storage layer is described in PR #62 (`restaurant_photos`, `restaurant_reviews`, `restaurant_metadata` in migration 00005; legacy photo backfill in 00006; `libs/media` + `MEDIA_DIR` photo ownership; the uniform `GET /api/v1/photo/{id}/image` endpoint), which is still open and unmerged. Everything below assumes that work lands and builds on top of it. The API surface is deliberately dumb (rows in, rows out); the leverage is in what surrounds it.
 
 ## 1. Ingestion ergonomics (make agents cheap to run)
 
