@@ -47,6 +47,20 @@ func (h *restaurantHandler) routes() []route {
 		{http.MethodPost, "/api/v1/restaurant/create", h.createRestaurant},
 		{http.MethodPatch, "/api/v1/restaurant/update/{id}", h.updateRestaurant},
 		{http.MethodDelete, "/api/v1/restaurant/delete/{id}", h.deleteRestaurant},
+
+		// Collected data: photos, reviews, and metadata per restaurant.
+		// Nested routes act on a restaurant's collection; top-level routes
+		// address an individual item by its own ID.
+		{http.MethodGet, "/api/v1/restaurant/{id}/photos", h.listRestaurantPhotos},
+		{http.MethodPost, "/api/v1/restaurant/{id}/photos", h.createRestaurantPhoto},
+		{http.MethodGet, "/api/v1/photo/{id}/image", h.getPhotoImage},
+		{http.MethodDelete, "/api/v1/photo/{id}", h.deletePhoto},
+		{http.MethodGet, "/api/v1/restaurant/{id}/reviews", h.listRestaurantReviews},
+		{http.MethodPost, "/api/v1/restaurant/{id}/reviews", h.createRestaurantReview},
+		{http.MethodDelete, "/api/v1/review/{id}", h.deleteReview},
+		{http.MethodGet, "/api/v1/restaurant/{id}/metadata", h.listRestaurantMetadata},
+		{http.MethodPost, "/api/v1/restaurant/{id}/metadata", h.upsertRestaurantMetadata},
+		{http.MethodDelete, "/api/v1/metadata/{id}", h.deleteMetadata},
 	}
 }
 

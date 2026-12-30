@@ -191,6 +191,42 @@ func TestOpenDatabaseMigratesCurrentSchemaWithoutMigrationHistory(t *testing.T) 
 	}
 }
 
+func TestLegacyPhotosBackfilledIntoPhotoTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-photos.db")
+
+	legacy, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = legacy.Exec(`
+		CREATE TABLE restaurants (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			stars INTEGER NOT NULL,
+			address TEXT NOT NULL,
+			chef TEXT NOT NULL,
+			state TEXT NOT NULL,
+			website TEXT NOT NULL,
+			info TEXT NOT NULL,
+			photos TEXT NOT NULL DEFAULT ''
+		);
+		INSERT INTO restaurants (name, stars, address, chef, state, website, info, photos)
+		VALUES ('Old Place', 1, '1 Old St', 'Old Chef', 'IL', 'https://old.example', 'Legacy row', '["https://old.example/1.jpg","https://old.example/2.jpg"]');
+	`)
+	require.NoError(t, err)
+	require.NoError(t, legacy.Close())
+
+	restaurantStore, err := store.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { restaurantStore.Close() })
+
+	photos, err := restaurantStore.ListPhotos(1)
+	require.NoError(t, err)
+	require.Len(t, photos, 2)
+	assert.Equal(t, "https://old.example/1.jpg", photos[0].URL)
+	assert.Equal(t, "https://old.example/2.jpg", photos[1].URL)
+	assert.Equal(t, "legacy", photos[0].Source)
+	assert.Empty(t, photos[0].Path)
+}
+
 func TestRollbackDoesNotDropLegacyRestaurants(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollback.db")
 

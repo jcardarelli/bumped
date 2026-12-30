@@ -32,6 +32,11 @@ func (o *rootOptions) preRun(*cobra.Command, []string) error {
 	if err != nil {
 		return fmt.Errorf("opening database %q: %w", path, err)
 	}
+	// Mirror the server so deleting a restaurant also cleans up its stored
+	// photo files when MEDIA_DIR is configured.
+	if mediaDir := os.Getenv("MEDIA_DIR"); mediaDir != "" {
+		db.SetMediaDir(mediaDir)
+	}
 	o.store = db
 	return nil
 }
