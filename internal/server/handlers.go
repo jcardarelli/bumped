@@ -54,9 +54,24 @@ const (
 	searchLimitMax     = 100
 )
 
-// searchRestaurants renders full-text search results for ?q=, ranked by
-// relevance (SQLite FTS5, BM25). limit optionally caps the number of rows
-// (1-100, default 20).
+// parseSearchMode maps the ?mode= parameter to a store.SearchMode.
+func parseSearchMode(raw string) (store.SearchMode, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "keyword":
+		return store.ModeKeyword, nil
+	case "hybrid":
+		return store.ModeHybrid, nil
+	case "semantic":
+		return store.ModeSemantic, nil
+	default:
+		return store.ModeKeyword, errors.New("mode must be keyword, hybrid, or semantic")
+	}
+}
+
+// searchRestaurants renders search results for ?q=, ranked by relevance.
+// mode selects the recall strategy (keyword/semantic/hybrid; default
+// hybrid, which degrades to keyword-only when no embedder is configured).
+// limit optionally caps the number of rows (1-100, default 20).
 func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
@@ -74,7 +89,21 @@ func (h *restaurantHandler) searchRestaurants(w http.ResponseWriter, r *http.Req
 		limit = parsed
 	}
 
-	restaurants, err := h.store.Search(query, limit)
+	mode := store.ModeHybrid
+	if rawMode := strings.TrimSpace(r.URL.Query().Get("mode")); rawMode != "" {
+		parsed, err := parseSearchMode(rawMode)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		mode = parsed
+	}
+
+	restaurants, err := h.store.SearchRanked(r.Context(), query, mode, limit)
+	if errors.Is(err, store.ErrNoEmbedder) {
+		writeJSONError(w, http.StatusServiceUnavailable, "semantic search is not configured; set EMBED_PROVIDER to enable it")
+		return
+	}
 	if err != nil {
 		log.Println("Error searching restaurants:", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")

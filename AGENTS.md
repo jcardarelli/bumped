@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS restaurants (
 );
 ```
 
+## Search & Embeddings
+
+- **Keyword search**: an FTS5 external-content index (`restaurant_search`, migration `00003`) over the `search_text` column. `store.Create`/`Update` maintain `search_text` via `searchDoc`; SQL triggers mirror it into the index, so writes from the server *and* the CLI stay searchable. Migration `00003` backfills legacy rows **before** creating the triggers and bulk-loads the index — that ordering is load-bearing (firing the update trigger's `'delete'` command for never-indexed row ids corrupts the database); see the comment in the migration.
+- **Semantic search**: `internal/embed` provides the providers (OpenAI-compatible HTTP, Ollama; configured via `EMBED_PROVIDER`/`EMBED_MODEL`/`EMBED_BASE_URL`/`OPENAI_API_KEY`, unset = disabled) plus float32 pack/unpack and cosine helpers. Migration `00004` adds machine-managed `embedding`/`embedding_model` columns — deliberately **not** part of the `Restaurant` struct or the API contract.
+- **Search pipeline**: `store.SearchRanked(ctx, query, mode, limit)` implements keyword/semantic/hybrid modes; hybrid fuses both recalls with Reciprocal Rank Fusion (k=60) and degrades to keyword-only when no embedder is configured or embedding fails. `cmd/bumped/main.go` wires the embedder and runs `BackfillEmbeddings` at startup; create/update enqueue best-effort background re-embeds.
+- Changing what `searchDoc` indexes does not retroactively update existing rows: they keep their old `search_text` (and embedding) until touched or re-backfilled.
+
 ## API Conventions
 
 **OpenAPI**: every route and contract must stay documented in `openapi.yaml` at the repository root. `go test ./...` verifies router/spec synchronization (`TestOpenAPISpecMatchesRoutes` in `internal/server/openapi_test.go`), and the OpenAPI CI workflow lints the document with Spectral.

@@ -69,12 +69,13 @@ paths:
       tags: [restaurants]
       summary: Search restaurants
       description: |
-        Ranked keyword search over restaurant name, chef, address, state,
-        info, hours, staff, photos, and menus using SQLite FTS5 with BM25
-        ranking. Space-separated terms are combined with AND and matched
-        literally, so query syntax such as `AND` or `NEAR` is treated as
-        plain text. Returns the same HTML list page used by the list
-        endpoint.
+        Ranked search over restaurant name, chef, address, state, info,
+        hours, staff, photos, and menus. Keyword recall uses SQLite FTS5
+        with BM25 ranking; space-separated terms are combined with AND and
+        matched literally, so query syntax such as `AND` or `NEAR` is
+        treated as plain text. When an embedding provider is configured
+        (EMBED_PROVIDER), semantic and hybrid modes add embedding-based
+        recall. Returns the same HTML list page used by the list endpoint.
       operationId: searchRestaurants
       parameters:
         - name: q
@@ -93,6 +94,19 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+        - name: mode
+          in: query
+          required: false
+          description: |
+            Recall strategy. `keyword` uses FTS5 BM25 only; `semantic`
+            uses embedding cosine similarity only; `hybrid` fuses both
+            with Reciprocal Rank Fusion. Defaults to `hybrid`, which
+            degrades to keyword-only when no embedding provider is
+            configured; explicit `semantic` returns 503 in that case.
+          schema:
+            type: string
+            enum: [keyword, semantic, hybrid]
+            default: hybrid
       responses:
         "200":
           description: HTML list of matching restaurants, best match first
@@ -102,6 +116,8 @@ paths:
                 type: string
         "400":
           $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -479,6 +495,12 @@ components:
             $ref: "#/components/schemas/Error"
     InternalError:
       description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: Semantic search requested but no embedding provider is configured
       content:
         application/json:
           schema:

@@ -59,6 +59,29 @@ bumped-cli --db /tmp/bumped.db delete 1   # prompts for confirmation; --force sk
 ```
 The database comes from `--db`, falling back to the `DB` environment variable; pending migrations run automatically, so the CLI works against databases created by older versions. Every command accepts `--json` for script-friendly output, and `create`/`update` accept `--staff`, `--photos`, and `--menus` as comma-separated lists. Only fields you pass to `update` are changed.
 
+## Search & embeddings
+
+`GET /api/v1/restaurants/search?q=<terms>` runs BM25-ranked full-text search over name, chef, address, state, info, hours, staff, photos, and menus using SQLite FTS5 — no configuration required. The index lives in the same database file and is kept in sync automatically for writes from the server or the CLI.
+
+Semantic search is optional and off by default. Set an embedding provider to enable cosine-similarity recall and hybrid results (keyword + semantic fused with Reciprocal Rank Fusion):
+
+```sh
+# OpenAI (or any OpenAI-compatible embeddings endpoint)
+EMBED_PROVIDER=openai OPENAI_API_KEY=sk-... DB=/tmp/bumped.db ./bumped
+
+# Local Ollama (fully local-first)
+EMBED_PROVIDER=ollama EMBED_MODEL=nomic-embed-text DB=/tmp/bumped.db ./bumped
+```
+
+| Variable | Purpose |
+| --- | --- |
+| `EMBED_PROVIDER` | `openai` or `ollama`; unset disables semantic search entirely |
+| `EMBED_MODEL` | Model override (`text-embedding-3-small` / `nomic-embed-text` defaults) |
+| `EMBED_BASE_URL` | API host override (OpenAI-compatible gateway or Ollama server) |
+| `OPENAI_API_KEY` | Required when `EMBED_PROVIDER=openai` |
+
+Vectors are stored in the same SQLite file as packed float32 blobs alongside their model name. New and updated rows are embedded in the background; at startup the server backfills rows that are missing an embedding or were embedded by an older model. When no provider is configured — or the provider is unreachable — search degrades gracefully to keyword-only results. Pick a strategy per request with `?mode=keyword|semantic|hybrid` (default `hybrid`).
+
 ## Container (`ko`)
 Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
 ```sh
