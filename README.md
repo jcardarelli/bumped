@@ -56,7 +56,9 @@ bumped-cli --db /tmp/bumped.db list [--state NY]
 bumped-cli --db /tmp/bumped.db show 1
 bumped-cli --db /tmp/bumped.db update 1 --stars 2 --info "visit log"
 bumped-cli --db /tmp/bumped.db delete 1   # prompts for confirmation; --force skips it
+bumped-cli --db /tmp/bumped.db ingest 1 --file bundle.json   # photos/reviews/metadata bundle; idempotent per source
 ```
+The `ingest` command applies a JSON manifest (same shape as `POST /api/v1/restaurant/{id}/collected-data`) in one transaction and prints per-kind counts (`--json` for the raw summary). Re-running a manifest converges instead of duplicating rows.
 The database comes from `--db`, falling back to the `DB` environment variable; pending migrations run automatically, so the CLI works against databases created by older versions. Every command accepts `--json` for script-friendly output, and `create`/`update` accept `--staff`, `--photos`, and `--menus` as comma-separated lists. Only fields you pass to `update` are changed.
 
 ## Search & embeddings

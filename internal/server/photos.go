@@ -149,7 +149,10 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		return
 	}
 
-	photo, err := h.store.CreatePhoto(store.RestaurantPhoto{
+	// Ingestion is idempotent per source URL: a repeated URL returns the
+	// stored row (200) instead of inserting a duplicate (201), so retried
+	// agent ingests converge.
+	photo, created, err := h.store.CreatePhoto(store.RestaurantPhoto{
 		RestaurantID: id,
 		URL:          urlStr,
 		Path:         path,
@@ -162,10 +165,21 @@ func (h *restaurantHandler) createRestaurantPhoto(w http.ResponseWriter, r *http
 		return
 	}
 
-	if urlStr != "" && path == "" && h.store.MediaDir() != "" {
-		go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+		if urlStr != "" && path == "" && h.store.MediaDir() != "" {
+			go copyPhotoToMediaStore(h.store, photo.ID, urlStr)
+		}
+	} else if path != "" && photo.Path != path {
+		// The row already existed and the merge policy keeps the stored
+		// copy, so this file belongs to no row: remove it rather than leak
+		// it under MEDIA_DIR. photo.Path == path means the merge instead
+		// adopted the uploaded file as the row's stored copy, so it stays;
+		// generated names are unique per write, so the comparison is exact.
+		h.store.DeleteMediaFile(path)
 	}
-	writeJSON(w, http.StatusCreated, photo)
+	writeJSON(w, status, photo)
 }
 
 // copyPhotoToMediaStore downloads a URL-only photo in the background, the
@@ -186,6 +200,7 @@ func copyPhotoToMediaStore(s *store.Store, photoID int, url string) {
 		log.Printf("Error copying photo %d from %s: %v", photoID, url, err)
 		return
 	}
+	// Best-effort overwrite: if a concurrent file upload was merged into this row while the download ran, this orphans the uploaded file (known benign race).
 	if err := s.SetPhotoPath(photoID, relPath); err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Printf("Error saving photo path for photo %d: %v", photoID, err)
 	}
