@@ -2,6 +2,7 @@
   "name": "@bumped/frontend",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

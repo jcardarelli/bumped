@@ -7,7 +7,7 @@ Go 1.27 API (standard-library `net/http`) backed by SQLite via `modernc.org/sqli
 This repo hosts more than one codebase; keep them cleanly separated so toolchains never bleed into each other:
 
 - **Go API server** lives at the repository root (`cmd/`, `internal/`, `go.mod`). It does not move.
-- **`frontend/`**: React + Vite SPA with its own `package.json`. Typed API client generated from `openapi.yaml` via `npm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
+- **`frontend/`**: React + Vite SPA with its own `package.json`, installed with **pnpm** (version pinned via `packageManager`; use `pnpm install`, `pnpm run <script>`). Typed API client generated from `openapi.yaml` via `pnpm run gen:api`; regenerate and commit whenever the spec changes (CI fails on drift).
 - **`services/`**: future non-Go services, one directory per service with its own manifests (see `services/README.md`). New polyglot code goes here, never under the root Go module.
 - **Root `package.json`**: CI tooling only (semantic-release, Danger) — do not add application dependencies to it.
 - **Contracts**: `openapi.yaml` at the root is the single cross-service interface. Services integrate through generated clients and HTTP, never by importing another service's source across language boundaries.

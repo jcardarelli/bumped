@@ -9,6 +9,10 @@ lives at the repository root (`cmd/`, `internal/`) and does not move here.
 - One directory per service; each service owns its own dependency manifests
   (e.g. `pyproject.toml`, `package.json`, `go.mod`) and build tooling. Never
   share manifests across service directories.
+- JavaScript/TypeScript packages use **pnpm** with the version pinned via the
+  `packageManager` field in their `package.json` (strict installs, one
+  lockfile per package). This keeps every service a self-contained unit that
+  a future Bazel migration can adopt package-by-package.
 - Services communicate only through the shared contracts at the repository
   root (`openapi.yaml` today). Consumers generate typed clients from the
   spec (see `frontend/package.json` → `gen:api`) and commit the generated
