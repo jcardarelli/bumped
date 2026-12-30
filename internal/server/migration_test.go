@@ -103,7 +103,7 @@ func TestFreshDatabaseHasAllColumnsAndMigrationHistory(t *testing.T) {
 	t.Cleanup(func() { restaurantStore.Close() })
 
 	columns := restaurantColumnNames(t, restaurantStore.DB())
-	for _, column := range []string{"id", "name", "stars", "address", "chef", "state", "website", "info", "hours", "staff", "photos", "menus", "search_text"} {
+	for _, column := range []string{"id", "name", "stars", "address", "chef", "state", "website", "info", "hours", "staff", "photos", "menus", "search_text", "embedding", "embedding_model"} {
 		assert.True(t, columns[column], "missing column %s", column)
 	}
 
