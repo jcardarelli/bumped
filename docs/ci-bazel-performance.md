@@ -7,17 +7,27 @@ baselines, evaluated levers with verdicts, and re-measurement recipes so
 future speed work starts from data, not vibes. One lever has since been
 applied — D5, the cached govulncheck toolchain (PR #77); none of the others
 has been, and the shipped consolidation remains the accepted baseline
-(decision D1 below).
+(decision D1 below). A later change (branch `chore/ci-bazel-go`) also dropped
+`actions/setup-go`: the gofmt and govulncheck hygiene steps now run on the Go
+SDK Bazel itself downloads (the `go_sdk` pin in MODULE.bazel) through a small
+helper (`//bazel/toolchain`), so a CI run provisions exactly one Go
+toolchain instead of two version-matched copies.
 
 ## Current shape
 
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
-- Step order: checkout → setup-go → bazelisk install → BuildBuddy rc
-  generation (remote cache + BES config) → gofmt → start background
+- Step order: checkout → bazelisk install → BuildBuddy rc
+  generation (remote cache + BES config) → gofmt (`bazelisk run
+  //bazel/toolchain -- check-fmt "$GITHUB_WORKSPACE"`; the SDK's gofmt,
+  located relative to Bazel's output base — no host toolchain; deliberately
+  outside buildbuddy.bazelrc so the build-scope race flag doesn't compile the
+  wrapper with CGO) → start background
   govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
-  `go install` only on cache miss — D5/PR #77; the live vulnerability DB
+  `go install` only on cache miss — D5/PR #77; installed and run with the
+  same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
+  `GOTOOLCHAIN=local`; the live vulnerability DB
   query overlaps the Bazel steps) → drift gate (expanded in PR #69; runs
   `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
   `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via

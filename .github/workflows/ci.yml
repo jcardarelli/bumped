@@ -4,9 +4,11 @@ name: CI
 # tests for every language (Go tests incl. the router/OpenAPI sync, frontend
 # typecheck + production bundle + generated-client drift, Spectral contract
 # lint, helm chart lint/template; Go compilation doubles as `go vet` via the
-# rules_go nogo analyzers registered in MODULE.bazel); a few fast hygiene
-# steps (gofmt, govulncheck) ride along in the same job. Docs-only changes
-# still report the check — Bazel simply serves everything from cache.
+# rules_go nogo analyzers registered in MODULE.bazel); the hygiene steps
+# (gofmt, govulncheck) ride along in the same job, both running on the Go SDK
+# Bazel itself downloads (MODULE.bazel's go_sdk pin) via //bazel/toolchain —
+# no actions/setup-go, so there is exactly one Go toolchain per run. Docs-only
+# changes still report the check — Bazel simply serves everything from cache.
 
 on:
   push:
@@ -28,9 +30,6 @@ jobs:
       GOVULNCHECK_VERSION: v1.11.0
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
 
       - name: Install bazelisk
         run: |
@@ -89,12 +88,13 @@ jobs:
 
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "The following files need gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
+          # Runs the SDK's gofmt (the same one Bazel compiles with) over the
+          # checkout; //bazel/toolchain locates it relative to Bazel's own
+          # output base, so no host toolchain is provisioned. Deliberately
+          # without buildbuddy.bazelrc: the hygiene gates don't consume the
+          # remote cache, and the rc's build-scope race flag would needlessly
+          # compile this wrapper with CGO.
+          bazelisk run //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
 
       - name: Cache govulncheck binary
         uses: actions/cache@v6
@@ -106,8 +106,18 @@ jobs:
         run: |
           (
             status=0
-            if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
-              go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
+            # govulncheck shells out to `go` for module scanning; point it at
+            # the same SDK Bazel builds with (//bazel/toolchain prints its bin
+            # dir) instead of a runner-preinstalled toolchain that could drift
+            # from the MODULE.bazel pin. GOTOOLCHAIN=local keeps that promise:
+            # fail loudly rather than silently downloading another toolchain.
+            sdk_bin=$(bazelisk run //bazel/toolchain -- sdk-bin) || status=$?
+            if [[ "${status}" -eq 0 ]]; then
+              export PATH="${sdk_bin}:${PATH}"
+              export GOTOOLCHAIN=local
+              if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
+                go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
+              fi
             fi
             if [[ "${status}" -eq 0 ]]; then
               "$(go env GOPATH)/bin/govulncheck" ./... || status=$?
