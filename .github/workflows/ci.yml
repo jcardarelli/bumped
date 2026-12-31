@@ -46,12 +46,23 @@ jobs:
       - name: Configure BuildBuddy remote cache
         env:
           BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
+          BUILD_BUDDY_READONLY_API_KEY: ${{ secrets.BUILD_BUDDY_READONLY_API_KEY }}
         run: |
           rc="${RUNNER_TEMP}/buildbuddy.bazelrc"
-          # PR builds don't get the remote cache (API key isolation)
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then exit 0; fi
-          # Empty key (secret unset, e.g. fork PR): keep the rc empty so Bazel runs uncached.
-          [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
+
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            # PR builds: read-only key. Can read cache + write BES events;
+            # cannot upload to the cache (server-enforced by the key scope).
+            [[ -n "${BUILD_BUDDY_READONLY_API_KEY}" ]] || exit 0
+            api_key="${BUILD_BUDDY_READONLY_API_KEY}"
+            extra_flags="--remote_cache_readonly"
+          else
+            # Push to main: full-access key with cache writes + BES telemetry.
+            [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
+            api_key="${BUILD_BUDDY_API_KEY}"
+            extra_flags=""
+          fi
+
           # Group invocations in the BuildBuddy UI by repository, branch, and role
           # (https://www.buildbuddy.io/docs/guide-metadata/). .bazelrc cannot do command
           # substitution, so the computed values are baked into this generated rc instead;
@@ -62,12 +73,13 @@ jobs:
             echo "build --remote_cache=grpcs://remote.buildbuddy.io"
             echo "build --bes_backend=grpcs://remote.buildbuddy.io"
             echo "build --bes_results_url=https://app.buildbuddy.io/invocation/"
-            echo "build --remote_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
-            echo "build --bes_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
+            echo "build --remote_header=\"x-buildbuddy-api-key=${api_key}\""
+            echo "build --bes_header=\"x-buildbuddy-api-key=${api_key}\""
             echo "build --remote_download_minimal"
             echo "build --build_metadata=REPO_URL=https://github.com/jcardarelli/bumped.git"
             echo "build --build_metadata=BRANCH_NAME=${branch}"
             echo "build --build_metadata=ROLE=CI"
+            [[ -n "${extra_flags}" ]] && echo "build ${extra_flags}"
           } >> "${rc}"
 
       - name: Check formatting
