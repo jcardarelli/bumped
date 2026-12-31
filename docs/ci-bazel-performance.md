@@ -1,10 +1,12 @@
 # CI performance & Bazel optimization notes
 
-Written 2026-12-31 alongside PR #67 (Bazel consolidation), intended as a
-post-merge backlog: measured baselines, evaluated levers with verdicts, and
-re-measurement recipes so future speed work starts from data, not vibes.
-Nothing here is applied yet — the current configuration is the accepted
-baseline (decision D1 below).
+Written 2026-12-31 alongside PR #67 (Bazel consolidation); the consolidation
+shipped as squash commit 98114a7 on main, and semantic-release cut v1.8.0
+from it the same day. This doc is the post-merge backlog: measured
+baselines, evaluated levers with verdicts, and re-measurement recipes so
+future speed work starts from data, not vibes. None of the optimization
+levers documented below has been applied; the shipped consolidation is the
+accepted baseline (decision D1 below).
 
 ## Current shape
 
@@ -215,10 +217,16 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
 
 - **D1 (2026-12-31):** keep the drift gate unconditional and the job serial;
   ship PR #67 at ~3.5 min steady state. L1/L2 are backlog, not omissions —
-  revisit on the triggers stated above.
+  revisit on the triggers stated above. *Executed:* squash-merged as 98114a7,
+  released as v1.8.0.
 - **D2 (2026-12-31):** defer `masorange_rules_helm` adoption (L4); keep the
   hand-pinned helm archive + `chart_checks.sh` until an OCI-publishing /
   chart-growth / traction trigger fires.
+- **D3 (2026-12-31, post-merge):** refreshed this doc against merged main
+  (98114a7); baselines and lever verdicts unchanged. The benchmark empty
+  commit (`b9e0cd8`) lived only on the PR branch and vanished in the squash
+  — harmless, and the empty-commit measurement trick below remains valid for
+  future steady-state checks.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
