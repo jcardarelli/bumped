@@ -50,6 +50,12 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then exit 0; fi
           # Empty key (secret unset, e.g. fork PR): keep the rc empty so Bazel runs uncached.
           [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
+          # Group invocations in the BuildBuddy UI by repository, branch, and role
+          # (https://www.buildbuddy.io/docs/guide-metadata/). .bazelrc cannot do command
+          # substitution, so the computed values are baked into this generated rc instead;
+          # we invoke plain bazelisk, so the flags are set explicitly rather than relying
+          # on BuildBuddy's CI environment-variable autodetection.
+          branch="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
           {
             echo "build --remote_cache=grpcs://remote.buildbuddy.io"
             echo "build --bes_backend=grpcs://remote.buildbuddy.io"
@@ -57,6 +63,9 @@ jobs:
             echo "build --remote_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
             echo "build --bes_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
             echo "build --remote_download_minimal"
+            echo "build --build_metadata=REPO_URL=https://github.com/jcardarelli/bumped.git"
+            echo "build --build_metadata=BRANCH_NAME=${branch}"
+            echo "build --build_metadata=ROLE=CI"
           } >> "${rc}"
 
       - name: Check formatting
