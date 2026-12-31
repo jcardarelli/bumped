@@ -79,6 +79,11 @@ jobs:
             echo "build --build_metadata=REPO_URL=https://github.com/jcardarelli/bumped.git"
             echo "build --build_metadata=BRANCH_NAME=${branch}"
             echo "build --build_metadata=ROLE=CI"
+            # Apply race detection to all Bazel commands (not just test), so the
+            # analysis cache survives across the gazelle drift gate (bazel run)
+            # and the test invocation. Gazelle is a prebuilt external tool, so
+            # there is no compile-time cost from this flag.
+            echo "build --@rules_go//go/config:race"
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
 
