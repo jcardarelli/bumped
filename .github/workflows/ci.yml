@@ -50,6 +50,7 @@ jobs:
             echo "build --bes_results_url=https://app.buildbuddy.io/invocation/"
             echo "build --remote_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
             echo "build --bes_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
+            echo "build --remote_download_minimal"
           } >> "${rc}"
 
       - name: Check formatting
