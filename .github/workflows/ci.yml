@@ -24,6 +24,8 @@ concurrency:
 jobs:
   bazel:
     runs-on: ubuntu-latest
+    env:
+      GOVULNCHECK_VERSION: v1.11.0
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -68,8 +70,18 @@ jobs:
             exit 1
           fi
 
+      - name: Cache govulncheck binary
+        uses: actions/cache@v6
+        with:
+          path: ~/go/bin/govulncheck
+          key: govulncheck-${{ env.GOVULNCHECK_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
       - name: Check dependencies and code for vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        run: |
+          if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
+            go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          fi
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
