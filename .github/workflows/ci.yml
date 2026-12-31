@@ -64,7 +64,7 @@ jobs:
           bazelisk run //bazel:gazelle
           bazelisk mod tidy
           if ! git diff --exit-code; then
-            echo "::error::BUILD files or MODULE.bazel are stale; run 'bazel run //bazel:gazelle && bazel mod tidy' and commit the result."
+            echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
             exit 1
           fi
 
