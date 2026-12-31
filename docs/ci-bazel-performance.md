@@ -16,8 +16,9 @@ accepted baseline (decision D1 below).
 - Step order: checkout → setup-go → bazelisk install → restore
   `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → drift gate (`bazelisk run //bazel:gazelle` +
-  `bazelisk mod tidy` + `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
+  gofmt → vet → govulncheck → drift gate (expanded in PR #69; runs
+  `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
+  `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
   `.bazelrc`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
