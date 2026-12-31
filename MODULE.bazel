@@ -8,6 +8,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 # `bazel mod tidy` after changing go.mod to refresh the use_repo list).
 # ---------------------------------------------------------------------------
 bazel_dep(name = "rules_go", version = "0.66.0")
+
 # Bazel 9 removed native sh_test/sh_binary; these supply them (helm checks).
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
@@ -52,6 +53,7 @@ frontend_npm.npm_translate_lock(
     name = "frontend_npm",
     pnpm_lock = "//apps/frontend:pnpm-lock.yaml",
 )
+
 # The generated hub repo (defs.bzl with npm_link_all_packages) carries the
 # tag name; exposing it makes @frontend_npm resolvable from BUILD files.
 use_repo(frontend_npm, "frontend_npm")
