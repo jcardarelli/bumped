@@ -4,8 +4,9 @@ Written 2026-12-31 alongside PR #67 (Bazel consolidation); the consolidation
 shipped as squash commit 98114a7 on main, and semantic-release cut v1.8.0
 from it the same day. This doc is the post-merge backlog: measured
 baselines, evaluated levers with verdicts, and re-measurement recipes so
-future speed work starts from data, not vibes. Nothing here is applied yet —
-the current configuration is the accepted baseline (decision D1 below).
+future speed work starts from data, not vibes. None of the optimization
+levers documented below has been applied; the shipped consolidation is the
+accepted baseline (decision D1 below).
 
 ## Current shape
 
