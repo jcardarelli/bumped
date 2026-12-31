@@ -48,8 +48,8 @@ jobs:
             echo "build --remote_cache=grpcs://remote.buildbuddy.io"
             echo "build --bes_backend=grpcs://remote.buildbuddy.io"
             echo "build --bes_results_url=https://app.buildbuddy.io/invocation/"
-            echo "build --remote_header=x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}"
-            echo "build --bes_header=x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}"
+            echo "build --remote_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
+            echo "build --bes_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
           } >> "${rc}"
 
       - name: Check formatting
