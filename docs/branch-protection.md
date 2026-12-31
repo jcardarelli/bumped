@@ -8,7 +8,7 @@ Branch protection rules → `main`).
 
 | Check | Source | Purpose |
 |---|---|---|
-| `bazel` | `.github/workflows/ci.yml` | Builds and tests every language (Go, frontend SPA, Spectral lint, helm chart) plus hygiene (gofmt, vet, govulncheck) |
+| `bazel` | `.github/workflows/ci.yml` | Builds and tests (Go, helm chart) plus a native Spectral contract-lint step and hygiene (gofmt, vet, govulncheck) |
 | `semantic-pr-lint` | `.github/workflows/semantic-pr-lint.yml` | Enforces Conventional Commits format on PR titles |
 | `danger` | `.github/workflows/danger.yml` | Enforces the pull request template in `.github/pull_request_template.md` |
 
