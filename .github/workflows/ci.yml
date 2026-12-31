@@ -69,4 +69,4 @@ jobs:
             --bes_results_url=https://app.buildbuddy.io/invocation/ \
             --remote_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}" \
             --bes_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}" \
-            --test_output=errors --verbose_test_summary
+            --verbose_test_summary
