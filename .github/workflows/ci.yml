@@ -36,6 +36,17 @@ jobs:
           chmod +x "${RUNNER_TEMP}/bazelisk"
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
+      - name: Configure BuildBuddy remote cache
+        env:
+          BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
+        run: |
+          {
+            echo "build --bes_backend=grpcs://remote.buildbuddy.io"
+            echo "build --bes_results_url=https://app.buildbuddy.io/invocation/"
+            echo "build --remote_header=x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}"
+            echo "build --bes_header=x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}"
+          } > "${RUNNER_TEMP}/buildbuddy.bazelrc"
+
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .)
@@ -61,12 +72,5 @@ jobs:
           fi
 
       - name: Bazel build and test
-        env:
-          BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
         run: |
-          bazelisk test //... \
-            --bes_backend=grpcs://remote.buildbuddy.io \
-            --bes_results_url=https://app.buildbuddy.io/invocation/ \
-            --remote_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}" \
-            --bes_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}" \
-            --verbose_test_summary
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary
