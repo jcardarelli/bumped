@@ -111,12 +111,8 @@ jobs:
           ) > "${RUNNER_TEMP}/govulncheck.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/govulncheck.pid"
 
-      - name: Build everything and check drift
+      - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          # Single analysis phase: build gazelle + all test targets together.
-          # The Bazel server stays warm for the subsequent run + test commands,
-          # so their analysis is near-instant (skyframe cached in memory).
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle //...
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
@@ -124,9 +120,8 @@ jobs:
             exit 1
           fi
 
-      - name: Run tests
+      - name: Bazel build and test
         run: |
-          # All targets already built; Bazel server is warm from the build step.
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary
 
       - name: Check vulnerability results
