@@ -69,8 +69,8 @@ jobs:
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          bazelisk run //bazel:gazelle
-          bazelisk mod tidy
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
             exit 1
