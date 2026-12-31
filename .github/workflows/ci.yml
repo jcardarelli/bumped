@@ -76,12 +76,19 @@ jobs:
           path: ~/go/bin/govulncheck
           key: govulncheck-${{ env.GOVULNCHECK_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Check dependencies and code for vulnerabilities
+      - name: Start vulnerability check
         run: |
-          if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
-            go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
-          fi
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          (
+            status=0
+            if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
+              go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
+            fi
+            if [[ "${status}" -eq 0 ]]; then
+              "$(go env GOPATH)/bin/govulncheck" ./... || status=$?
+            fi
+            echo "${status}" > "${RUNNER_TEMP}/govulncheck.exit"
+          ) > "${RUNNER_TEMP}/govulncheck.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/govulncheck.pid"
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
@@ -95,3 +102,24 @@ jobs:
       - name: Bazel build and test
         run: |
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary
+
+      - name: Check vulnerability results
+        if: ${{ !cancelled() }}
+        run: |
+          log_file="${RUNNER_TEMP}/govulncheck.log"
+          exit_file="${RUNNER_TEMP}/govulncheck.exit"
+          for _ in $(seq 1 120); do
+            if [[ -f "${exit_file}" ]]; then break; fi
+            sleep 2
+          done
+          cat "${log_file}" 2>/dev/null || true
+          if [[ ! -f "${exit_file}" ]]; then
+            kill "$(cat "${RUNNER_TEMP}/govulncheck.pid")" 2>/dev/null || true
+            echo "::error::govulncheck did not finish in time"
+            exit 1
+          fi
+          status=$(cat "${exit_file}")
+          if [[ "${status}" != "0" ]]; then
+            echo "::error::govulncheck failed with exit code ${status}"
+            exit "${status}"
+          fi

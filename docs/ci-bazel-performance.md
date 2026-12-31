@@ -243,7 +243,10 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   `BUILD_BUDDY_API_KEY` repository secret to enable caching/telemetry.
 - **D5 (2026-12-31):** cache the compiled `govulncheck` binary
   (`~/go/bin/govulncheck`, `actions/cache` keyed on pinned version + OS/arch)
-  and `go install` only on cache miss. The vulnerability DB query stays live
+  and `go install` only on cache miss. The scan runs in the background from
+  the start of the job and its result is collected after `bazel test`, so the
+  tool build (cold cache) and live DB query overlap the drift gate and Bazel
+  step instead of adding to wall clock. The vulnerability DB query stays live
   (caching results would hide new advisories), and the workflow still calls
   the binary directly — no Bazel target, since `govulncheck` has no Bazel
   support (golang/go#61494, unplanned: rules_go's package driver does not
