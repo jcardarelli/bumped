@@ -44,7 +44,8 @@ jobs:
           BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
         run: |
           rc="${RUNNER_TEMP}/buildbuddy.bazelrc"
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then exit 0; fi
+          : > "${rc}"
+          # Empty key (secret unset, e.g. fork PR): keep the rc empty so Bazel runs uncached.
           [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
           {
             echo "build --remote_cache=grpcs://remote.buildbuddy.io"
