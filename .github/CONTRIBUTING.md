@@ -57,10 +57,11 @@ When adding or changing persisted fields:
 The public API contract lives in [`openapi.yaml`](../openapi.yaml) at the repository root. When adding, removing, or changing a route or a request/response field:
 
 - Update `openapi.yaml` in the same pull request — `go test ./...` fails when the router and the spec drift apart (`TestOpenAPISpecMatchesRoutes` in `apps/api/internal/server/openapi_test.go`).
-- The OpenAPI workflow lints the spec with Spectral (warnings fail the build). Run it locally with:
+- The `bazel` CI job lints the spec with Spectral as a native step (warnings fail the build). Run it locally with the exact CI invocation so your run reproduces CI — the CLI version is pinned in the root `package.json` and installed through pnpm:
 
 ```sh
-npx --yes @stoplight/spectral-cli@6 lint openapi.yaml --fail-severity warn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm exec spectral lint openapi.yaml --ruleset .spectral.yaml --fail-severity warn
 ```
 
 ## Reporting bugs and security issues
