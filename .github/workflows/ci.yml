@@ -36,13 +36,21 @@ jobs:
           chmod +x "${RUNNER_TEMP}/bazelisk"
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
-      - name: Restore Bazel cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/bazel
-          key: bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.sum', 'apps/frontend/pnpm-lock.yaml', 'pnpm-lock.yaml') }}
-          restore-keys: |
-            bazel-${{ runner.os }}-
+      - name: Configure BuildBuddy remote cache
+        env:
+          BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
+        run: |
+          rc="${RUNNER_TEMP}/buildbuddy.bazelrc"
+          : > "${rc}"
+          # Empty key (secret unset, e.g. fork PR): keep the rc empty so Bazel runs uncached.
+          [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
+          {
+            echo "build --remote_cache=grpcs://remote.buildbuddy.io"
+            echo "build --bes_backend=grpcs://remote.buildbuddy.io"
+            echo "build --bes_results_url=https://app.buildbuddy.io/invocation/"
+            echo "build --remote_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
+            echo "build --bes_header=\"x-buildbuddy-api-key=${BUILD_BUDDY_API_KEY}\""
+          } >> "${rc}"
 
       - name: Check formatting
         run: |
@@ -61,12 +69,13 @@ jobs:
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          bazelisk run //bazel:gazelle
-          bazelisk mod tidy
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
             exit 1
           fi
 
       - name: Bazel build and test
-        run: bazelisk test //... --test_output=errors --verbose_test_summary
+        run: |
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary

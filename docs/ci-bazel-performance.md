@@ -173,7 +173,7 @@ re-verify `//...` and update AGENTS.md.
   preserved). If a linter is ever adopted, it goes here — see the separate
   golangci-lint follow-up note.
 - **Remote cache now.** Legitimate at monorepo scale, an ops commitment for
-  a 4-minute loop. Listed under L2's revisit trigger instead.
+  a 4-minute loop. Listed under L2's revisit trigger instead. *Superseded by D4: BuildBuddy hosted remote cache + BES adopted via PR #73.*
 
 ## Re-measurement recipes
 
@@ -230,6 +230,15 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   commit (`b9e0cd8`) lived only on the PR branch and vanished in the squash
   — harmless, and the empty-commit measurement trick below remains valid for
   future steady-state checks.
+- **D4 (2026-12-31):** adopt BuildBuddy *hosted* remote cache + BES for the
+  `bazel` job (PR #73), reversing the earlier "Remote cache now" deferral.
+  The `actions/cache` restore is removed; a runtime-generated `--bazelrc`
+  carries `--remote_cache`/`--bes_*` so the API key never enters argv (and
+  thus the uploaded BES command line). Flags are skipped entirely when
+  `BUILD_BUDDY_API_KEY` is unset (fork PRs / secret not yet added), so CI
+  degrades to uncached instead of failing — note a BES upload failure *is*
+  fatal once the key is present. *Action required:* add the
+  `BUILD_BUDDY_API_KEY` repository secret to enable caching/telemetry.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).

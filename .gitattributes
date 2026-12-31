@@ -11,3 +11,6 @@ MODULE.bazel.lock text eol=lf
 .bazelignore text eol=lf
 .bazelversion text eol=lf
 *.BUILD text eol=lf
+# CI workflows and docs are authored LF; keep them LF on Windows checkouts too.
+.github/workflows/** text eol=lf
+docs/** text eol=lf
