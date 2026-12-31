@@ -1,25 +1,8 @@
-load("@gazelle//:def.bzl", "gazelle")
-
-# gazelle:prefix github.com/jcardarelli/bumped
-
-# `bazel run //:gazelle` regenerates the BUILD.bazel files of every Go package
-# (CI gates on drift via `git diff --exit-code` after running it). Keep
-# hand-edits inside generated rules limited to attributes gazelle is known to
-# preserve across regenerations (e.g. the data = attachments feeding
-# openapi.yaml / migration files to the server tests); re-run the generator
-# and check the diff afterwards.
-gazelle(name = "gazelle")
-
-# The OpenAPI contract at the repository root. Exported so any package can
-# attach it to a test's runfiles (the router/spec sync test in
-# apps/api/internal/server reads it four levels above its runfiles dir; the
-# contract lint lives in apps/frontend, which attaches it too).
-filegroup(
-    name = "openapi_yaml",
-    srcs = ["openapi.yaml"],
-    visibility = ["//visibility:public"],
-)
-
+# The workspace-root package exists only to export the repo-root contract
+# files for cross-package use (see //bazel:openapi_yaml and the contract
+# genrule in apps/frontend). Everything else Bazel-related lives under
+# bazel/, or is one of the files Bazel mandates at the workspace root
+# (.bazelrc, .bazelversion, .bazelignore, MODULE.bazel + lock).
 exports_files([
     "openapi.yaml",
     ".spectral.yaml",

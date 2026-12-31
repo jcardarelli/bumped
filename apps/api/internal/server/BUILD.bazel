@@ -40,7 +40,7 @@ go_test(
     # up = the repo root in the runfiles tree); attaching those targets here
     # materializes the files there. Gazelle preserves this attribute.
     data = [
-        "//:openapi_yaml",
+        "//bazel:openapi_yaml",
         "//libs/migrations:migration_dir",
     ],
     embed = [":server"],

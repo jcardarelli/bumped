@@ -14,7 +14,7 @@ baseline (decision D1 below).
 - Step order: checkout → setup-go → bazelisk install → restore
   `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → gazelle drift gate (`bazel run //:gazelle` +
+  gofmt → vet → govulncheck → gazelle drift gate (`bazel run //bazel:gazelle` +
   `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
   `.bazelrc`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
@@ -45,7 +45,7 @@ Steady-state breakdown (the numbers any lever must beat):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| Drift gate (`bazel run //:gazelle`) | **60s** | expensive even fully warm; biggest trimmable chunk |
+| Drift gate (`bazel run //bazel:gazelle`) | **60s** | expensive even fully warm; biggest trimmable chunk |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
@@ -57,7 +57,7 @@ paths matched. Coverage per minute went up; wall clock went up with it.
 
 ### L1 — conditional drift step: DEFERRED, leaning rejected
 
-Idea: skip `bazel run //:gazelle` when the PR touches no Go inputs
+Idea: skip `bazel run //bazel:gazelle` when the PR touches no Go inputs
 (`apps/**/*.go`, `libs/**/*.go`, `go.mod`, `go.sum`, `**/BUILD.bazel`,
 `.bazelversion`, `MODULE.bazel*`). Saves ~60s on most PRs.
 
@@ -122,7 +122,7 @@ Evaluated 2026-12-31 against masorange/masorange_rules_helm v1.9.0 (Sep
 2026): BCR-published, Apache-2.0, explicit Bazel `>=7.0.0` compatibility
 with examples built on 7.x/8.x/9.x by BCR presubmit (uses `rules_shell`
 like us); managed `helm` toolchains would replace our hand-pinned archive +
-`toolchains/helm.BUILD`. Maintenance reality: single org, ~65 stars, last
+`bazel/toolchains/helm.BUILD`. Maintenance reality: single org, ~65 stars, last
 push ~3 months before evaluation, 1 open issue.
 
 Coverage analysis vs `helm/bazel/chart_checks.sh` (lint + two template
@@ -146,7 +146,7 @@ Revisit triggers (any one flips the calculus):
 
 Migration sketch when triggered (~1–2h): `bazel_dep` v1.9.0+ →
 `chart_srcs` + `helm_lint_test` for lint → thin render wrapper on their
-toolchain → delete our helm `http_archive` and `toolchains/helm.BUILD` →
+toolchain → delete our helm `http_archive` and `bazel/toolchains/helm.BUILD` →
 re-verify `//...` and update AGENTS.md.
 
 ## Evaluated and rejected (with evidence — don't re-litigate without new data)

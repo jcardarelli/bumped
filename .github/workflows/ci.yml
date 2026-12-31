@@ -61,9 +61,9 @@ jobs:
 
       - name: Regenerate BUILD files and check for drift
         run: |
-          bazelisk run //:gazelle
+          bazelisk run //bazel:gazelle
           if ! git diff --exit-code; then
-            echo "::error::BUILD files are stale; run 'bazel run //:gazelle' and commit the result."
+            echo "::error::BUILD files are stale; run 'bazel run //bazel:gazelle' and commit the result."
             exit 1
           fi
 

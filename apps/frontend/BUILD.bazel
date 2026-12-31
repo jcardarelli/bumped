@@ -13,14 +13,14 @@ npm_link_all_packages(name = "node_modules")
 genrule(
     name = "contract_files",
     srcs = [
-        "//:openapi_yaml",
+        "//bazel:openapi_yaml",
         "//:.spectral.yaml",
     ],
     outs = ["contract-files.tar"],
     cmd = """
         set -euo pipefail
         mkdir -p stage/contract
-        cp "$(location //:openapi_yaml)" stage/contract/openapi.yaml
+        cp "$(location //bazel:openapi_yaml)" stage/contract/openapi.yaml
         cp "$(location //:.spectral.yaml)" stage/contract/.spectral.yaml
         tar -cf "$@" -C stage contract
         """,
