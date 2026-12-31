@@ -1,0 +1,188 @@
+# CI performance & Bazel optimization notes
+
+Written 2026-12-31 alongside PR #67 (Bazel consolidation), intended as a
+post-merge backlog: measured baselines, evaluated levers with verdicts, and
+re-measurement recipes so future speed work starts from data, not vibes.
+Nothing here is applied yet — the current configuration is the accepted
+baseline (decision D1 below).
+
+## Current shape
+
+- One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
+  contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
+  names, no patterns.
+- Step order: checkout → setup-go → bazelisk install → restore
+  `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
+  `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
+  gofmt → vet → govulncheck → gazelle drift gate (`bazel run //:gazelle` +
+  `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
+  `.bazelrc`).
+- `concurrency` cancels in-progress runs per ref except on `main`.
+
+## Measured baselines (GitHub ubuntu-latest, Dec 2026)
+
+Old world (parallel path-filtered workflows, pre-#67):
+
+| Workflow | Duration | Notes |
+|---|---|---|
+| Go CI | 108–116s | the long pole |
+| Frontend | 21–31s | |
+| Helm | 25–42s | |
+| Docker Image | 38–68s | dropped in #67 |
+| **Wall clock, Go-only PR** | **~90–110s** | other languages *skipped* by `dorny/paths-filter` |
+
+New world (one job, everything):
+
+| Scenario | Total |
+|---|---|
+| Steady state — empty commit `b9e0cd8`, exact cache-key hit, zero changes | **205s** |
+| Dependency-changing PR (restore-keys fallback + npm extension re-eval) | 272s / 332s |
+
+Steady-state breakdown (the numbers any lever must beat):
+
+| Step | Time | Comment |
+|---|---|---|
+| Setup (checkout, setup-go, bazelisk) | ~8s | |
+| Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
+| gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
+| Drift gate (`bazel run //:gazelle`) | **60s** | expensive even fully warm; biggest trimmable chunk |
+| `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
+
+Why the regression vs the old 90s is mostly *by design*: every PR now
+exercises Go + SPA bundle + client-drift + OpenAPI lint + helm under one
+check, serialized in one job, instead of running only the languages whose
+paths matched. Coverage per minute went up; wall clock went up with it.
+
+## Lever inventory (evaluated 2026-12-31; none applied)
+
+### L1 — conditional drift step: DEFERRED, leaning rejected
+
+Idea: skip `bazel run //:gazelle` when the PR touches no Go inputs
+(`apps/**/*.go`, `libs/**/*.go`, `go.mod`, `go.sum`, `**/BUILD.bazel`,
+`.bazelversion`, `MODULE.bazel*`). Saves ~60s on most PRs.
+
+The principled case for it: the drift gate's outcome depends *only* on repo
+inputs — if none of those changed, BUILD staleness is arithmetically
+impossible, so the check is vacuous, not merely unnecessary. (Contrast
+govulncheck, which must always run: its result depends on external time.)
+
+The smells that decided against it *at this scale*:
+
+1. The glob list is a second source of truth for "what feeds gazelle" and
+   can rot — the failure mode this step exists to catch would now have a
+   new hiding place. Partially self-healing (next Go-touching PR re-runs
+   it), partially invisible.
+2. Green stops meaning "fully verified": a required context that sometimes
+   silently no-ops needs a permanent footnote.
+3. Two trigger types complicate the logic: `pull_request` diffs against the
+   base ref; `push: main` needs different (or always-on) semantics. Getting
+   the push path wrong means main merges stale BUILDs behind a green check.
+
+Revisit trigger: suite grows enough that 60s/PR stings, AND filter
+maintenance gets automated (owned paths, query-derived triggers).
+
+### L2 — parallel jobs within the one workflow: DEFERRED (growth lever)
+
+Split into e.g. `hygiene` (native go steps, no bazel cache) ∥ `drift` ∥
+`bazel`. Wall clock becomes `max(jobs)` plus per-job fixed taxes:
+
+| Per-job tax | Time |
+|---|---|
+| Runner provisioning + checkout + setup | ~10–20s |
+| Cache restore/extract (each bazel job pays it independently) | ~31s |
+| Bazel loading/analysis floor | ~30–48s |
+
+Ceiling at current scale: ~140–150s steady state (buys ~1 minute), better
+on dep-churn runs where the slow phases are independent (~330s → ~220s
+rough estimate). Constraints that make it more expensive than it looks:
+
+- Required-status-checks are exact-name only. Splitting forces either a
+  longer required-context list (every future rename = ruleset edit) or an
+  aggregator job with `needs:` — and the aggregator is a known footgun: a
+  *skipped* upstream makes it skip too, the required check never reports,
+  and PRs hang unmergeable. Needs `if: always()` plus explicit pass/fail
+  logic.
+- Impact-based skipping/parallelism pays off at monorepo scale with
+  query-driven target selection; at 9 tests / 23 targets it mostly
+  multiplies fixed taxes.
+
+Revisit trigger: a second language/service lands (Python service, real
+container smoke via rules_oci), or sustained complaints about >4 min waits
+after L1-class quick wins are exhausted. First bigger move in that world:
+remote cache (BuildBuddy OSS / self-hosted) before job surgery.
+
+### L3 — accept status quo: CURRENT DECISION (D1)
+
+3.5 min for a gate that checks five concerns in one shot is acceptable at
+this repo's size and cadence. Ship #67 unchanged.
+
+## Evaluated and rejected (with evidence — don't re-litigate without new data)
+
+- **Cache the govulncheck vulnerability DB.** govulncheck v1.11.0 has *no*
+  local DB: it queries `https://vuln.go.dev` live per module (`-db` flag;
+  verified against the v1.11.0 module source). A `~/.cache/govulncheck`
+  actions/cache step was drafted and reverted — the directory is never
+  created. Remaining cost (~11–34s) is tool fetch + live queries; a
+  `-db=file:///` self-hosted mirror is pure ops burden at this scale.
+- **Split Go tests further.** Longest is `server_test` at 10.2s *with*
+  `-race`; granularity already matches package boundaries; Bazel caches and
+  parallelizes each independently. Source restructuring for sub-package
+  splits fights repo conventions for no signal.
+- **Move hygiene steps (gofmt/vet/govulncheck) into Bazel targets.**
+  golangci-lint-style tooling drives `go/packages`, which wants a real
+  GOROOT/GOMODCACHE the sandbox doesn't provide; ~40s saving doesn't justify
+  the fragility. They stay native steps in the same job (single context
+  preserved). If a linter is ever adopted, it goes here — see the separate
+  golangci-lint follow-up note.
+- **Remote cache now.** Legitimate at monorepo scale, an ops commitment for
+  a 4-minute loop. Listed under L2's revisit trigger instead.
+
+## Re-measurement recipes
+
+Full-run duration + per-step breakdown from logs (the parsing that produced
+the tables above):
+
+```bash
+gh run list --branch <branch> --workflow ci.yml --limit 5 \
+  --json databaseId,createdAt,updatedAt,conclusion
+gh run view <id> --log | sed 's/\x1b\[[0-9;]*m//g' | python3 -c '
+import sys, re
+from datetime import datetime
+bounds = {}
+for line in sys.stdin:
+    m = re.match(r"bazel\t(.*?)\t(2026-\d\d-\d\dT[\d:.]+Z)", line)
+    if not m: continue
+    t = datetime.fromisoformat(m.group(2).replace("Z", "+00:00"))
+    lo, hi = bounds.get(m.group(1), (t, t))
+    bounds[m.group(1)] = (min(lo, t), max(hi, t))
+prev = None
+for s, (lo, hi) in sorted(bounds.items(), key=lambda kv: kv[1][0]):
+    gap = f" (+{(lo-prev).total_seconds():.0f}s)" if prev else ""
+    print(f"{s[:44]:46} {(hi-lo).total_seconds():5.0f}s{gap}")
+    prev = hi'
+```
+
+Steady-state (exact cache-key hit) trick: push an empty commit
+(`git commit --allow-empty`) and confirm the log shows
+`Cache restored from key: bazel-Linux-<full-hash>` with no restore-keys
+fallback. Dep-churn worst case: touch `pnpm-lock.yaml` or bump a pin.
+
+Local verification loop (WSL; `$VAR` interpolation through the bash bridge
+is unreliable — use literal paths):
+
+```bash
+wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
+  rsync -a --delete --exclude .git --exclude node_modules \
+    /mnt/c/Users/john/code/bumped-wt/feat-bazel/ ~/bzl-verify/ &&
+  cd ~/bzl-verify && chmod +x helm/bazel/chart_checks.sh &&
+  bazelisk test //...'
+```
+
+## Decision log
+
+- **D1 (2026-12-31):** keep the drift gate unconditional and the job serial;
+  ship PR #67 at ~3.5 min steady state. L1/L2 are backlog, not omissions —
+  revisit on the triggers stated above.
+- Related backlog tracked elsewhere: `rules_oci` container target + smoke
+  check, `bazel coverage`, tuned golangci-lint adoption (org note of
+  2026-12-30).
