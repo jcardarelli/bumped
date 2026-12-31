@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/bazel
-          key: bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.sum', 'apps/frontend/pnpm-lock.yaml', 'package-lock.json') }}
+          key: bazel-${{ runner.os }}-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.sum', 'apps/frontend/pnpm-lock.yaml', 'pnpm-lock.yaml') }}
           restore-keys: |
             bazel-${{ runner.os }}-
 

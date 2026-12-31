@@ -1,6 +1,7 @@
 {
   "name": "bumped-release-tooling",
   "private": true,
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
     "@semantic-release/commit-analyzer": "13.0.1",
     "@semantic-release/github": "11.0.0",
