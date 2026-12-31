@@ -44,10 +44,7 @@ jobs:
           BUILD_BUDDY_API_KEY: ${{ secrets.BUILD_BUDDY_API_KEY }}
         run: |
           rc="${RUNNER_TEMP}/buildbuddy.bazelrc"
-          # PR builds don't get the remote cache — the API key would be
-          # readable by PR-controlled Bazel targets from the rc file on disk.
-          [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]] && exit 0
-          # Empty key (secret unset, e.g. fork PR): keep the rc empty so Bazel runs uncached.
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then exit 0; fi
           [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
           {
             echo "build --remote_cache=grpcs://remote.buildbuddy.io"
