@@ -14,8 +14,8 @@ baseline (decision D1 below).
 - Step order: checkout → setup-go → bazelisk install → restore
   `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → gazelle drift gate (`bazel run //bazel:gazelle` +
-  `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
+  gofmt → vet → govulncheck → drift gate (`bazel run //bazel:gazelle` +
+  `bazel mod tidy` + `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
   `.bazelrc`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
@@ -45,7 +45,7 @@ Steady-state breakdown (the numbers any lever must beat):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| Drift gate (`bazel run //bazel:gazelle`) | **60s** | expensive even fully warm; biggest trimmable chunk |
+| Drift gate (`bazel run //bazel:gazelle` + `bazel mod tidy`) | **60s** | expensive even fully warm; biggest trimmable chunk |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
