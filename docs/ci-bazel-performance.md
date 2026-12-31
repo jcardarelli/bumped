@@ -4,22 +4,26 @@ Written 2026-12-31 alongside PR #67 (Bazel consolidation); the consolidation
 shipped as squash commit 98114a7 on main, and semantic-release cut v1.8.0
 from it the same day. This doc is the post-merge backlog: measured
 baselines, evaluated levers with verdicts, and re-measurement recipes so
-future speed work starts from data, not vibes. None of the optimization
-levers documented below has been applied; the shipped consolidation is the
-accepted baseline (decision D1 below).
+future speed work starts from data, not vibes. One lever has since been
+applied — D5, the cached govulncheck toolchain (PR #77); none of the others
+has been, and the shipped consolidation remains the accepted baseline
+(decision D1 below).
 
 ## Current shape
 
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
-- Step order: checkout → setup-go → bazelisk install → restore
-  `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
-  `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → drift gate (expanded in PR #69; runs
+- Step order: checkout → setup-go → bazelisk install → BuildBuddy rc
+  generation (remote cache + BES config) → gofmt → start background
+  govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
+  `go install` only on cache miss — D5/PR #77; the live vulnerability DB
+  query overlaps the Bazel steps) → drift gate (expanded in PR #69; runs
   `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
   `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
-  `.bazelrc`).
+  `.bazelrc`; `go vet` rides along through the rules_go nogo analyzers) →
+  collect the background govulncheck result (waits for its exit-status file
+  and propagates it; runs even when earlier steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
 ## Measured baselines (GitHub ubuntu-latest, Dec 2026)
