@@ -229,9 +229,6 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   commit (`b9e0cd8`) lived only on the PR branch and vanished in the squash
   — harmless, and the empty-commit measurement trick below remains valid for
   future steady-state checks.
-- **D4 (2026-12-31, PR #69):** expanded the drift gate with `bazelisk mod tidy`
-  after Gazelle. Its first CI run took 70s; repeat before treating that as a
-  steady-state measurement.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
