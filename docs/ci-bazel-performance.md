@@ -116,6 +116,39 @@ remote cache (BuildBuddy OSS / self-hosted) before job surgery.
 3.5 min for a gate that checks five concerns in one shot is acceptable at
 this repo's size and cadence. Ship #67 unchanged.
 
+### L4 — adopt `masorange_rules_helm` for the helm check: DEFERRED (D2)
+
+Evaluated 2026-12-31 against masorange/masorange_rules_helm v1.9.0 (Sep
+2026): BCR-published, Apache-2.0, explicit Bazel `>=7.0.0` compatibility
+with examples built on 7.x/8.x/9.x by BCR presubmit (uses `rules_shell`
+like us); managed `helm` toolchains would replace our hand-pinned archive +
+`toolchains/helm.BUILD`. Maintenance reality: single org, ~65 stars, last
+push ~3 months before evaluation, 1 open issue.
+
+Coverage analysis vs `helm/bazel/chart_checks.sh` (lint + two template
+renders): they ship `helm_chart`/`chart_srcs` packaging and
+`helm_lint_test` (covers the lint half natively) but **no
+render/template rule** — the double-render smoke check would remain a thin
+wrapper on their toolchain binary. Net: the script shrinks (~12 → ~8 lines,
+it does not disappear) in exchange for a module dependency pulling
+`aspect_bazel_lib`, `rules_pkg`, and `rules_oci` into the graph for a
+CI-only lint check. Trade is negative at current scale.
+
+Revisit triggers (any one flips the calculus):
+
+1. OCI chart publishing becomes real — `helm_chart` + `helm_push` + digest
+   stamping earn the dependency, merging with the rules_oci container-smoke
+   backlog item.
+2. The chart grows enough to need values stamping / per-environment
+   matrices / sops secrets — their actual feature surface becomes
+   load-bearing.
+3. The project gains maintainers/traction.
+
+Migration sketch when triggered (~1–2h): `bazel_dep` v1.9.0+ →
+`chart_srcs` + `helm_lint_test` for lint → thin render wrapper on their
+toolchain → delete our helm `http_archive` and `toolchains/helm.BUILD` →
+re-verify `//...` and update AGENTS.md.
+
 ## Evaluated and rejected (with evidence — don't re-litigate without new data)
 
 - **Cache the govulncheck vulnerability DB.** govulncheck v1.11.0 has *no*
@@ -183,6 +216,9 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
 - **D1 (2026-12-31):** keep the drift gate unconditional and the job serial;
   ship PR #67 at ~3.5 min steady state. L1/L2 are backlog, not omissions —
   revisit on the triggers stated above.
+- **D2 (2026-12-31):** defer `masorange_rules_helm` adoption (L4); keep the
+  hand-pinned helm archive + `chart_checks.sh` until an OCI-publishing /
+  chart-growth / traction trigger fires.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
