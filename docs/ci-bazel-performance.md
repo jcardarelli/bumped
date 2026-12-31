@@ -3,8 +3,9 @@
 Written 2026-12-31 alongside PR #67 (Bazel consolidation), intended as a
 post-merge backlog: measured baselines, evaluated levers with verdicts, and
 re-measurement recipes so future speed work starts from data, not vibes.
-Nothing here is applied yet — the current configuration is the accepted
-baseline (decision D1 below).
+The drift gate was expanded to include `bazel mod tidy` (PR #69); the
+remaining levers documented below are still deferred, and the current
+configuration is the accepted baseline (decision D1).
 
 ## Current shape
 
