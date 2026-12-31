@@ -4,22 +4,26 @@ Written 2026-12-31 alongside PR #67 (Bazel consolidation); the consolidation
 shipped as squash commit 98114a7 on main, and semantic-release cut v1.8.0
 from it the same day. This doc is the post-merge backlog: measured
 baselines, evaluated levers with verdicts, and re-measurement recipes so
-future speed work starts from data, not vibes. None of the optimization
-levers documented below has been applied; the shipped consolidation is the
-accepted baseline (decision D1 below).
+future speed work starts from data, not vibes. One lever has since been
+applied — D5, the cached govulncheck toolchain (PR #77); none of the others
+has been, and the shipped consolidation remains the accepted baseline
+(decision D1 below).
 
 ## Current shape
 
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
-- Step order: checkout → setup-go → bazelisk install → restore
-  `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
-  `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → drift gate (expanded in PR #69; runs
+- Step order: checkout → setup-go → bazelisk install → BuildBuddy rc
+  generation (remote cache + BES config) → gofmt → start background
+  govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
+  `go install` only on cache miss — D5/PR #77; the live vulnerability DB
+  query overlaps the Bazel steps) → drift gate (expanded in PR #69; runs
   `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
   `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
-  `.bazelrc`).
+  `.bazelrc`; `go vet` rides along through the rules_go nogo analyzers) →
+  collect the background govulncheck result (waits for its exit-status file
+  and propagates it; runs even when earlier steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
 ## Measured baselines (GitHub ubuntu-latest, Dec 2026)
@@ -160,8 +164,10 @@ re-verify `//...` and update AGENTS.md.
   local DB: it queries `https://vuln.go.dev` live per module (`-db` flag;
   verified against the v1.11.0 module source). A `~/.cache/govulncheck`
   actions/cache step was drafted and reverted — the directory is never
-  created. Remaining cost (~11–34s) is tool fetch + live queries; a
-  `-db=file:///` self-hosted mirror is pure ops burden at this scale.
+  created. Remaining cost (~5–7s) is the live query; a `-db=file:///`
+  self-hosted mirror is pure ops burden at this scale. *The tool-build half
+  (~10–25s: `go run ...@version` recompiles x/vuln + x/tools on every fresh
+  runner) is separate and is now cached as a binary — see D5.*
 - **Split Go tests further.** Longest is `server_test` at 10.2s *with*
   `-race`; granularity already matches package boundaries; Bazel caches and
   parallelizes each independently. Source restructuring for sub-package
@@ -239,6 +245,17 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   degrades to uncached instead of failing — note a BES upload failure *is*
   fatal once the key is present. *Action required:* add the
   `BUILD_BUDDY_API_KEY` repository secret to enable caching/telemetry.
+- **D5 (2026-12-31):** cache the compiled `govulncheck` binary
+  (`~/go/bin/govulncheck`, `actions/cache` keyed on pinned version + OS/arch)
+  and `go install` only on cache miss. The scan runs in the background from
+  the start of the job and its result is collected after `bazel test`, so the
+  tool build (cold cache) and live DB query overlap the drift gate and Bazel
+  step instead of adding to wall clock. The vulnerability DB query stays live
+  (caching results would hide new advisories), and the workflow still calls
+  the binary directly — no Bazel target, since `govulncheck` has no Bazel
+  support (golang/go#61494, unplanned: rules_go's package driver does not
+  supply module-version mappings) and a cached `bazel test` result would go
+  stale exactly as the DB changes.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
