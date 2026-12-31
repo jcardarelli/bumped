@@ -10,7 +10,7 @@ Branch protection rules → `main`).
 |---|---|---|
 | `bazel` | `.github/workflows/ci.yml` | Builds and tests every language (Go, frontend SPA, Spectral lint, helm chart) plus hygiene (gofmt, vet, govulncheck) |
 | `semantic-pr-lint` | `.github/workflows/semantic-pr-lint.yml` | Enforces Conventional Commits format on PR titles |
-| `danger` | `.github/workflows/danger.yml` | Danger bot PR checks (changelog reminders, PR size, etc.) |
+| `danger` | `.github/workflows/danger.yml` | Enforces the pull request template in `.github/pull_request_template.md` |
 
 ## Retired Checks
 
@@ -22,7 +22,7 @@ to allow PRs to merge:
 |---|---|
 | `build` | `bazel` |
 | `test` | `bazel` |
-| `lint-and-template` | `bazel` (gofmt/vet) + `semantic-pr-lint` (PR title) |
+| `lint-and-template` | `bazel` (via `//helm:chart_checks` test target) |
 
 ## Other Settings
 
