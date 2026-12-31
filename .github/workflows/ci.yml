@@ -55,7 +55,7 @@ jobs:
             # cannot upload to the cache (server-enforced by the key scope).
             [[ -n "${BUILD_BUDDY_READONLY_API_KEY}" ]] || exit 0
             api_key="${BUILD_BUDDY_READONLY_API_KEY}"
-            extra_flags="--remote_cache_readonly"
+            extra_flags="--remote_upload_local_results=false"
           else
             # Push to main: full-access key with cache writes + BES telemetry.
             [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
