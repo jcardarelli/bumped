@@ -36,35 +36,6 @@ use_repo(
 )
 
 # ---------------------------------------------------------------------------
-# JavaScript toolchain: rules_nodejs provides the pinned node distribution;
-# aspect_rules_js translates the checked-in lockfiles into lazily-fetched
-# package imports with their integrity hashes, and links node_modules trees
-# as first-class Bazel outputs. Versions mirror the pre-Bazel pins (node 24;
-# pnpm 12.31.0 per apps/frontend packageManager).
-# ---------------------------------------------------------------------------
-bazel_dep(name = "rules_nodejs", version = "6.7.7")
-bazel_dep(name = "aspect_rules_js", version = "3.6.1")
-
-node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
-node.toolchain(node_version = "24.24.0")
-use_repo(node, "nodejs_toolchains")
-
-pnpm = use_extension("@aspect_rules_js//npm:extensions.bzl", "pnpm")
-pnpm.pnpm(pnpm_version_from = "//apps/frontend:package.json")
-use_repo(pnpm, "pnpm")
-
-# Frontend dependencies: pnpm-lock.yaml (installed by pnpm per packageManager).
-frontend_npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
-frontend_npm.npm_translate_lock(
-    name = "frontend_npm",
-    pnpm_lock = "//apps/frontend:pnpm-lock.yaml",
-)
-
-# The generated hub repo (defs.bzl with npm_link_all_packages) carries the
-# tag name; exposing it makes @frontend_npm resolvable from BUILD files.
-use_repo(frontend_npm, "frontend_npm")
-
-# ---------------------------------------------------------------------------
 # Pinned linux-x64 helm binary for the chart checks (no Bazel-native helm
 # rule ecosystem exists). Bump deliberately: URL + checksum together.
 # ---------------------------------------------------------------------------

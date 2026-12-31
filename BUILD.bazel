@@ -1,9 +1,9 @@
-# The workspace-root package exists only to export the repo-root contract
-# files for cross-package use (see //bazel:openapi_yaml and the contract
-# genrule in apps/frontend). Everything else Bazel-related lives under
-# bazel/, or is one of the files Bazel mandates at the workspace root
-# (.bazelrc, .bazelversion, .bazelignore, MODULE.bazel + lock).
+# The workspace-root package exists only to export the repo-root OpenAPI
+# contract for cross-package use (via //bazel:openapi_yaml, which feeds test
+# runfiles). Spectral linting runs natively in CI over the root package.json
+# pin, so .spectral.yaml needs no Bazel export. Everything else Bazel-related
+# lives under bazel/, or is one of the files Bazel mandates at the workspace
+# root (.bazelrc, .bazelversion, .bazelignore, MODULE.bazel + lock).
 exports_files([
     "openapi.yaml",
-    ".spectral.yaml",
 ])

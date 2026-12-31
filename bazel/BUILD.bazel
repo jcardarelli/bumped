@@ -16,8 +16,7 @@ gazelle(name = "gazelle")
 # The OpenAPI contract lives at the repository root (contracts stay at the
 # root); this filegroup exposes it under //bazel for packages that attach it
 # to test runfiles (the router/spec sync test in apps/api/internal/server
-# reads it four levels above its runfiles dir; the contract lint lives in
-# apps/frontend, which attaches it too).
+# reads it four levels above its runfiles dir).
 filegroup(
     name = "openapi_yaml",
     srcs = ["//:openapi.yaml"],

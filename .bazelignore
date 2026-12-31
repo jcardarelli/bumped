@@ -1,4 +1,3 @@
-# Dependency installs are managed hermetically by Bazel (see MODULE.bazel and
-# the node_modules genrules); never scan the local installs as packages.
+# Local pnpm installs (root CI-tooling manifest) are not Bazel packages;
+# never scan them as such.
 node_modules
-apps/frontend/node_modules
