@@ -59,11 +59,12 @@ jobs:
       - name: Check dependencies and code for vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
-      - name: Regenerate BUILD files and check for drift
+      - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
           bazelisk run //bazel:gazelle
+          bazelisk mod tidy
           if ! git diff --exit-code; then
-            echo "::error::BUILD files are stale; run 'bazel run //bazel:gazelle' and commit the result."
+            echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
             exit 1
           fi
 

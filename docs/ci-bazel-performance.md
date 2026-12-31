@@ -16,7 +16,8 @@ accepted baseline (decision D1 below).
 - Step order: checkout → setup-go → bazelisk install → restore
   `~/.cache/bazel` (key over `.bazelversion`, `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.sum`, both lockfiles; prefix fallback) →
-  gofmt → vet → govulncheck → gazelle drift gate (`bazel run //bazel:gazelle` +
+  gofmt → vet → govulncheck → drift gate (expanded in PR #69; runs
+  `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
   `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
   `.bazelrc`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
@@ -33,21 +34,23 @@ Old world (parallel path-filtered workflows, pre-#67):
 | Docker Image | 38–68s | dropped in #67 |
 | **Wall clock, Go-only PR** | **~90–110s** | other languages *skipped* by `dorny/paths-filter` |
 
-New world (one job, everything):
+New world (one job, everything; measurements below are from the PR #67
+baseline, before PR #69 expanded the drift gate):
 
 | Scenario | Total |
 |---|---|
 | Steady state — empty commit `b9e0cd8`, exact cache-key hit, zero changes | **205s** |
 | Dependency-changing PR (restore-keys fallback + npm extension re-eval) | 272s / 332s |
 
-Steady-state breakdown (the numbers any lever must beat):
+Steady-state breakdown (PR #67 baseline, before PR #69; these are historical
+measurements, not a fresh baseline for the expanded drift gate):
 
 | Step | Time | Comment |
 |---|---|---|
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| Drift gate (`bazel run //bazel:gazelle`) | **60s** | expensive even fully warm; biggest trimmable chunk |
+| Drift gate (`bazel run //bazel:gazelle`) | **60s** | PR #67 measurement; the expanded gate took 70s in [PR #69 CI run 52885125489](https://github.com/jcardarelli/bumped/actions/runs/52885125489)—one run, not yet a steady-state baseline |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
