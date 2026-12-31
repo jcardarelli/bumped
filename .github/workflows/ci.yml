@@ -37,7 +37,8 @@ jobs:
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
       - name: Create buildbuddy.bazelrc
-        run: : > "${RUNNER_TEMP}/buildbuddy.bazelrc"
+        run: |
+          : > "${RUNNER_TEMP}/buildbuddy.bazelrc"
 
       - name: Configure BuildBuddy remote cache
         env:
