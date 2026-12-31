@@ -113,12 +113,20 @@ jobs:
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run \
+            --profile=/tmp/bazel-profile.gz //bazel:gazelle
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
             exit 1
           fi
+
+      - name: Upload Bazel profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bazel-profile
+          path: /tmp/bazel-profile.gz
 
       - name: Bazel build and test
         run: |
