@@ -14,5 +14,12 @@ test --test_output=errors
 # and in the WSL setup docs).
 test --@rules_go//go/config:race
 
+# BuildBuddy hosted (free tier): remote cache + build event streaming.
+# API key is injected at runtime from GitHub Actions secrets — zero secrets
+# are committed here. For local dev, export BUILD_BUDDY_API_KEY and pass the
+# same flags: --bes_backend=grpcs://remote.buildbuddy.io --bes_results_url=https://app.buildbuddy.io/invocation/
+#   --remote_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}"
+#   --bes_header=x-buildbuddy-api-key="${BUILD_BUDDY_API_KEY}"
+
 # Reproducibility: stamp nothing into outputs by default.
 build --nostamp
