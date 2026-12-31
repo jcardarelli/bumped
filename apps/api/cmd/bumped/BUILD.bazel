@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "bumped_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/jcardarelli/bumped/apps/api/cmd/bumped",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//apps/api/internal/server",
+        "//libs/embed",
+        "//libs/store",
+    ],
+)
+
+go_binary(
+    name = "bumped",
+    embed = [":bumped_lib"],
+    visibility = ["//visibility:public"],
+)

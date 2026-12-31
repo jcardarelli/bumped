@@ -13,9 +13,19 @@ This repo hosts more than one codebase; keep them cleanly separated so toolchain
 - **`services/`**: future non-Go services, one directory per service with its own manifests (see `services/README.md`). New polyglot code goes here, never under the root Go module.
 - **Root `package.json`**: CI tooling only (semantic-release, Danger) — do not add application dependencies to it.
 - **Contracts**: `openapi.yaml` at the root is the single cross-service interface. Services integrate through generated clients and HTTP, never by importing another service's source across language boundaries.
-- **CI**: every codebase gets its own path-filtered workflow (`go-ci.yml`, `frontend.yml`, …); keep workflows scoped to their slice rather than building everything on every change.
+- **CI**: one required workflow, `.github/workflows/ci.yml` (job `bazel`), runs `bazel test //...` across every language plus the gofmt/vet/govulncheck hygiene steps; docs-only changes still report the check because Bazel serves unchanged inputs from cache. Only the PR-hygiene workflows (Danger, semantic PR lint) and the release workflow sit beside it.
 
-The layout is deliberately Bazel-ready: every app and every shared library is a self-contained directory (a future BUILD/package boundary), contracts stay at the root, and cross-language integration remains contract-only. The next migration step is introducing Bazel itself (bazelisk + rules_go/rules_js or aspect tooling + Gazelle-style BUILD generation), adopted directory-by-directory.
+The layout is Bazel-shaped: every app and every shared library is a self-contained directory (a BUILD/package boundary), contracts stay at the root, and cross-language integration remains contract-only.
+
+## Bazel
+
+Bazel (via bazelisk, version pinned in `.bazelversion`) is the single build/test entry point; `bazel test //...` is what CI runs as the one required check. Support files live under `bazel/` (the gazelle target, the contract filegroup, pinned-toolchain BUILD files); only the files Bazel mandates at the workspace root (`.bazelrc`, `.bazelversion`, `.bazelignore`, `MODULE.bazel` + lock) plus the root `BUILD.bazel` (contract-file exports) stay put.
+
+- **Go**: `rules_go` + `gazelle`. BUILD files under `apps/` and `libs/` are generated — run `bazel run //bazel:gazelle` after adding/moving Go code or editing imports (CI fails on drift). Gazelle preserves hand-added attributes inside generated rules (e.g. the `data = [...]` attachments that feed `openapi.yaml` and the goose migration dir to tests that locate them by relative walk); re-run the generator and check the diff after any such edit.
+- **Frontend & contract checks**: `aspect_rules_js` translates `apps/frontend/pnpm-lock.yaml` into lazily fetched, integrity-hashed package imports linked as first-class Bazel outputs (`npm_link_all_packages`), and the checks are `js_test`s over tiny `.mjs` entry points in `apps/frontend/bazel/`: typecheck, the real `vite build`, generated-client drift, and the Spectral lint. The node toolchain comes from `rules_nodejs`; the pnpm version pin is the frontend `packageManager` field. `pnpm.allowBuilds` (currently empty) in both manifests is rules_js-required build-script policy — keep it empty unless a dependency genuinely needs lifecycle scripts. Spectral lives in the frontend devDependencies because rules_js cannot translate an npm-only manifest standalone.
+- **Helm chart checks**: the one remaining shell test, `helm/bazel/chart_checks.sh`, over the pinned linux-x64 helm archive in `MODULE.bazel`. Bump URL + checksum together. A partial Bazel-native option exists — `masorange_rules_helm` (BCR, `helm_lint_test` covers the lint half but has no chart-render/template rule, so the script would shrink rather than disappear); adoption is deferred until OCI chart publishing or chart growth makes it pay off — see `docs/ci-bazel-performance.md` (L4) for the full evaluation.
+- **Local runs on Windows must go through WSL**: the helm archive is linux-x64, and the Go race detector needs a C toolchain (`build-essential`). Native `go`/`pnpm` workflows still work for quick inner-loop iteration.
+- **Test cwd**: shell tests do not get a reliable starting directory — anchor on `${TEST_SRCDIR}/${TEST_WORKSPACE}/<pkg>` like the checked-in scripts do.
 
 ## Project Architecture
 
@@ -87,10 +97,11 @@ CREATE TABLE IF NOT EXISTS restaurants (
 ## Development Commands
 
 - **Format**: `gofmt -w <files>`
-- **Test**: `go test ./...`
+- **Test**: `go test ./...` (quick inner loop) or `bazel test //...` (what CI runs; Go tests run with `-race` via `.bazelrc`)
 - **Vet**: `go vet ./...`
-- **Build**: `go build -o bumped ./apps/api/cmd/bumped`
+- **Build**: `go build -o bumped ./apps/api/cmd/bumped` or `bazel build //apps/api/cmd/bumped`
 - **Run**: `DB=/tmp/bumped.db go run ./apps/api/cmd/bumped` (templates are embedded, so working directory is flexible)
+- **BUILD files**: `bazel run //bazel:gazelle` regenerates them; never hand-edit generated rules (see the Bazel section for the preserved-attribute exception)
 
 ## Conventions & Best Practices
 

@@ -1,0 +1,21 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Helm chart checks: lint plus rendering with defaults and with the optional
+# features enabled — the same three commands the old helm-ci.yml job ran,
+# now part of `bazel test //...`.
+
+filegroup(
+    name = "chart",
+    srcs = glob(["bumped/**"]),
+    visibility = ["//visibility:public"],
+)
+
+sh_test(
+    name = "chart_checks",
+    srcs = ["bazel/chart_checks.sh"],
+    args = ["$(rootpath @helm//:helm)"],
+    data = [
+        ":chart",
+        "@helm",
+    ],
+)

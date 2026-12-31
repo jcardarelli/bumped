@@ -1,0 +1,22 @@
+load("@gazelle//:def.bzl", "gazelle")
+
+# gazelle:prefix github.com/jcardarelli/bumped
+
+# `bazel run //bazel:gazelle` regenerates the BUILD.bazel files of every Go
+# package (CI gates on drift via `git diff --exit-code` after running it).
+# Keep hand-edits inside generated rules limited to attributes gazelle is
+# known to preserve across regenerations (e.g. the data = attachments feeding
+# openapi.yaml / migration files to the server tests); re-run the generator
+# and check the diff afterwards.
+gazelle(name = "gazelle")
+
+# The OpenAPI contract lives at the repository root (contracts stay at the
+# root); this filegroup exposes it under //bazel for packages that attach it
+# to test runfiles (the router/spec sync test in apps/api/internal/server
+# reads it four levels above its runfiles dir; the contract lint lives in
+# apps/frontend, which attaches it too).
+filegroup(
+    name = "openapi_yaml",
+    srcs = ["//:openapi.yaml"],
+    visibility = ["//visibility:public"],
+)

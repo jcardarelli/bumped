@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "migrations",
+    srcs = [
+        "00002_ensure_restaurant_detail_columns.go",
+        "00006_backfill_legacy_photos.go",
+        "00007_dedupe_collected_items.go",
+        "embed.go",
+    ],
+    embedsrcs = [
+        "00001_create_restaurants.sql",
+        "00003_add_restaurant_search.sql",
+        "00004_add_embeddings.sql",
+        "00005_add_collected_restaurant_data.sql",
+    ],
+    importpath = "github.com/jcardarelli/bumped/libs/migrations",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//libs/media",
+        "@com_github_pressly_goose_v3//:goose",
+    ],
+)
+
+# The migration tests locate goose files through a relative directory walk
+# (libs/migrations from four levels up), so they need the raw files in their
+# runfiles; gazelle-generated rules above do not carry them.
+filegroup(
+    name = "migration_dir",
+    srcs = glob([
+        "*.sql",
+        "*.go",
+    ]),
+    visibility = ["//visibility:public"],
+)

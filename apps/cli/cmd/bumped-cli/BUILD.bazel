@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "bumped-cli_lib",
+    srcs = [
+        "args.go",
+        "create.go",
+        "delete.go",
+        "ingest.go",
+        "list.go",
+        "main.go",
+        "output.go",
+        "show.go",
+        "update.go",
+    ],
+    importpath = "github.com/jcardarelli/bumped/apps/cli/cmd/bumped-cli",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//libs/media",
+        "//libs/store",
+        "@com_github_spf13_cobra//:cobra",
+    ],
+)
+
+go_binary(
+    name = "bumped-cli",
+    embed = [":bumped-cli_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "bumped-cli_test",
+    srcs = [
+        "cli_test.go",
+        "ingest_test.go",
+    ],
+    embed = [":bumped-cli_lib"],
+    deps = ["//libs/store"],
+)
