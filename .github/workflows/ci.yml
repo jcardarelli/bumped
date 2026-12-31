@@ -79,7 +79,7 @@ jobs:
             echo "build --build_metadata=REPO_URL=https://github.com/jcardarelli/bumped.git"
             echo "build --build_metadata=BRANCH_NAME=${branch}"
             echo "build --build_metadata=ROLE=CI"
-            [[ -n "${extra_flags}" ]] && echo "build ${extra_flags}"
+            if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
 
       - name: Check formatting
