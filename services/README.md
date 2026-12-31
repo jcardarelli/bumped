@@ -16,9 +16,8 @@ non-Go services go here, not into those trees.
   a future Bazel migration can adopt package-by-package.
 - Services communicate only through the shared contracts at the repository
   root (`openapi.yaml` today). Consumers generate typed clients from the
-  spec and commit the generated
-  output; importing another service's source code across a language boundary
-  is not allowed.
+  spec and commit the generated artifacts; importing another service's source
+  code across a language boundary is not allowed.
 - Each service gets its own path-filtered CI workflow under
   `.github/workflows/` and, once it needs deployment artifacts, its own job
   in the release/docker workflows (or a chart under `helm/`).
