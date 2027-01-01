@@ -142,13 +142,12 @@ jobs:
         run: |
           # Build gazelle via Bazel (uses correct Go toolchain from MODULE.bazel)
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
-          # The gazelle binary is a go_binary with runfiles. The actual binary is in the
-          # runfiles tree at bazel-bin/bazel/gazelle.runfiles/bazel_gazelle/cmd/gazelle/gazelle
-          GAZELLE_RUNFILES="bazel-bin/bazel/gazelle.runfiles/bazel_gazelle/cmd/gazelle/gazelle"
-          if [[ -f "${GAZELLE_RUNFILES}" && -x "${GAZELLE_RUNFILES}" ]]; then
-            cp "${GAZELLE_RUNFILES}" /tmp/gazelle
+          # The gazelle binary is a go_binary; the built binary is at bazel-bin/bazel/gazelle
+          GAZELLE_BIN="bazel-bin/bazel/gazelle"
+          if [[ -f "${GAZELLE_BIN}" && -x "${GAZELLE_BIN}" ]]; then
+            cp "${GAZELLE_BIN}" /tmp/gazelle
           else
-            echo "::error::Failed to find gazelle binary at expected runfiles path"
+            echo "::error::Failed to find gazelle binary at expected path"
             find bazel-bin -name gazelle -type f 2>/dev/null | head -20
             exit 1
           fi
