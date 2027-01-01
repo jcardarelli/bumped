@@ -1,0 +1,202 @@
+// Command toolchain runs small CI hygiene helpers against the Go SDK that
+// Bazel itself downloads (the go_sdk.download pin in MODULE.bazel), so CI
+// never provisions a second host toolchain via actions/setup-go. Run it with
+// `bazel run`, which builds it with the registered rules_go toolchain:
+//
+//	bazel run //bazel/toolchain -- check-fmt <dir>   # gofmt -l; fails on hits
+//	bazel run //bazel/toolchain -- sdk-bin            # print <GOROOT>/bin for shell consumers
+//
+// check-fmt replaces the former host-gofmt CI step. sdk-bin feeds the
+// govulncheck step: govulncheck shells out to `go` for module scanning, and
+// that `go` must be the same SDK Bazel builds with, not a runner-preinstalled
+// one that can drift from the MODULE.bazel pin.
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: toolchain <check-fmt dir... | sdk-bin>")
+		os.Exit(2)
+	}
+
+	var err error
+	switch os.Args[1] {
+	case "check-fmt":
+		err = checkFmt(os.Args[2:])
+	case "sdk-bin":
+		err = sdkBin()
+	default:
+		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", os.Args[1])
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// sdkRoot locates the GOROOT of the SDK Bazel downloaded for rules_go.
+//
+// `bazel run` does not inherit rules_go's action environment (which exports
+// GOROOT to build/test actions), and runtime.GOROOT() falls back to the
+// GOROOT_FINAL placeholder stamped at link time — useless. So find the SDK
+// structurally instead: this binary was compiled by that very SDK, and Bazel
+// keeps every fetched external repository under the output base's external/
+// directory, next to execroot/ (which holds this binary's tree). Walking up
+// from the executable to the directory containing both identifies the output
+// base; the SDK is the external repo that looks like one (bin/go + VERSION).
+// Anything unexpected fails loudly rather than guessing.
+func sdkRoot() (string, error) {
+	if root := os.Getenv("GOROOT"); root != "" {
+		return root, nil
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("locating executable: %w", err)
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return "", fmt.Errorf("resolving executable path %s: %w", exe, err)
+	}
+
+	outputBase := ""
+	for dir := filepath.Dir(exe); ; {
+		if isDir(filepath.Join(dir, "execroot")) && isDir(filepath.Join(dir, "external")) {
+			outputBase = dir
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("no output base (execroot/+external/) found above %s", exe)
+		}
+		dir = parent
+	}
+
+	entries, err := os.ReadDir(filepath.Join(outputBase, "external"))
+	if err != nil {
+		return "", err
+	}
+	var candidates []string
+	for _, entry := range entries {
+		root := filepath.Join(outputBase, "external", entry.Name())
+		if isFile(filepath.Join(root, "bin", "go")) && isFile(filepath.Join(root, "VERSION")) {
+			candidates = append(candidates, root)
+		}
+	}
+	switch len(candidates) {
+	case 1:
+		return candidates[0], nil
+	case 0:
+		return "", fmt.Errorf("no Go SDK found under %s/external", outputBase)
+	default:
+		// Prefer a repo whose generated name marks it as the go_sdk download;
+		// otherwise refuse to guess between multiple SDK-shaped repos.
+		for _, c := range candidates {
+			if strings.Contains(filepath.Base(c), "go_sdk") {
+				return c, nil
+			}
+		}
+		return "", fmt.Errorf("multiple Go SDK candidates under %s/external: %v", outputBase, candidates)
+	}
+}
+
+// sdkBin prints the directory holding the SDK's go/gofmt binaries, one line,
+// nothing else on stdout so callers can capture it with $(...).
+func sdkBin() error {
+	root, err := sdkRoot()
+	if err != nil {
+		return err
+	}
+	bin := filepath.Join(root, "bin")
+	if !isFile(filepath.Join(bin, "go")) {
+		return fmt.Errorf("no go binary under %s", bin)
+	}
+	fmt.Println(bin)
+	return nil
+}
+
+// checkFmt lists Go files needing gofmt formatting (gofmt -l exits 0 even
+// when it reports files, so hits are signaled by non-empty output, not exit
+// code). Directories are explicit arguments — under `bazel run` the working
+// copy is Bazel's execroot, which mirrors only the parts of the checkout this
+// invocation's action graph needs, so scanning it would silently check a
+// fraction of the repo. CI passes $GITHUB_WORKSPACE (the pristine checkout).
+// Symlinked entries are skipped rather than followed: generated/external
+// trees hung into a scanned directory must never be format-checked.
+func checkFmt(dirs []string) error {
+	if len(dirs) == 0 {
+		return fmt.Errorf("check-fmt needs at least one directory")
+	}
+
+	root, err := sdkRoot()
+	if err != nil {
+		return err
+	}
+	gofmt := filepath.Join(root, "bin", "gofmt")
+
+	unformatted := ""
+	for _, dir := range dirs {
+		files, err := goFilesUnder(dir)
+		if err != nil {
+			return err
+		}
+		if len(files) == 0 {
+			continue
+		}
+		cmd := exec.Command(gofmt, append([]string{"-l"}, files...)...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("running %s on %s: %w\n%s", gofmt, dir, err, stderr.String())
+		}
+		unformatted += string(out)
+	}
+	if unformatted != "" {
+		return fmt.Errorf("the following files need gofmt:\n%s", unformatted)
+	}
+	return nil
+}
+
+// goFilesUnder returns every non-symlink .go file beneath root. filepath.WalkDir
+// does not descend into symlinked directories (they surface as symlink-typed
+// entries, which are skipped here), so generated trees behind symlinks stay
+// out of the result whatever the caller points at.
+func goFilesUnder(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(path, ".go") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scanning %s: %w", root, err)
+	}
+	return files, nil
+}
+
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
+}
+
+func isFile(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}

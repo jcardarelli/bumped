@@ -1,6 +1,9 @@
 load("@gazelle//:def.bzl", "gazelle")
 
-# gazelle:prefix github.com/jcardarelli/bumped
+# No gazelle:prefix directive here on purpose: a directive applies relative
+# to the directory that declares it, which would mangle importpaths of Go
+# packages under bazel/ (e.g. bazel/toolchain). Without one, gazelle derives
+# every package's importpath from the root go.mod module path.
 
 # `bazel run //bazel:gazelle` regenerates the BUILD.bazel files of every Go
 # package (CI gates on drift via `git diff --exit-code` after running it).
