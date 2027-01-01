@@ -25,6 +25,7 @@ Bazel (via bazelisk, version pinned in `.bazelversion`) is the single build/test
 - **Helm chart checks**: the one remaining shell test, `helm/bazel/chart_checks.sh`, over the pinned linux-x64 helm archive in `MODULE.bazel`. Bump URL + checksum together. A partial Bazel-native option exists — `masorange_rules_helm` (BCR, `helm_lint_test` covers the lint half but has no chart-render/template rule, so the script would shrink rather than disappear); adoption is deferred until OCI chart publishing or chart growth makes it pay off — see `docs/ci-bazel-performance.md` (L4) for the full evaluation.
 - **Local runs on Windows must go through WSL**: the helm archive is linux-x64, and the Go race detector needs a C toolchain (`build-essential`). Native `go`/`pnpm` workflows still work for quick inner-loop iteration.
 - **Test cwd**: shell tests do not get a reliable starting directory — anchor on `${TEST_SRCDIR}/${TEST_WORKSPACE}/<pkg>` like the checked-in scripts do.
+- **CI analysis cache**: The CI workflow generates a `buildbuddy.bazelrc` that includes `build --@rules_go//go/config:race` (in addition to `.bazelrc`'s `test`-scoped variant). This makes the race flag consistent across the `bazel run //bazel:gazelle` (drift gate) and the `bazel test //...` invocation, so the Skyframe analysis cache survives between steps instead of being discarded. Gazelle is a prebuilt external tool, so the extra flag adds no compile-time cost. If you remove or restructure the generated rc, make sure the race flag stays consistent across all CI commands or you'll pay the analysis cost twice.
 
 ## Project Architecture
 
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 - **Commits**: Make one commit per fix (or logical change); do not bundle unrelated fixes into a single commit.
 - **Pull Requests**: Always use the repository's pull request template (`.github/pull_request_template.md`) for any new GitHub PR. When using the GitHub CLI, pass `-T .github/pull_request_template.md` to `gh pr create` and fill in every section of the body before submitting.
+- **Template sections are narrative, not forms.** The template's sub-bullets and HTML comments guide *what to think about*, not what to mechanically fill. Answer each section in natural prose (one or more long lines per thought). A single coherent paragraph under `## Product` that covers the intent reads better than stubs for every sub-bullet.
 - **Dependencies**: Managed with `go.mod` and `go.sum` only — the repository does **not** use a `vendor/` directory. Run `go mod tidy` after changing dependencies and use `-mod=readonly` for reproducible builds.
 - **Database Placeholders**: Use `?` for SQLite parameter placeholders in SQL queries.
 - **Error Handling**: 

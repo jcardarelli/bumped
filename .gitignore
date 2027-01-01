@@ -18,3 +18,4 @@ Thumbs.db
 
 # Bazel convenience symlinks (bazel-bin, bazel-out, ...)
 /bazel-*
+/toolchain.exe

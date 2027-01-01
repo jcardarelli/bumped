@@ -167,17 +167,33 @@ func checkFmt(dirs []string) error {
 	return nil
 }
 
-// goFilesUnder returns every non-symlink .go file beneath root. filepath.WalkDir
-// does not descend into symlinked directories (they surface as symlink-typed
-// entries, which are skipped here), so generated trees behind symlinks stay
-// out of the result whatever the caller points at.
+// skipDir is a set of directory basenames to skip during workspace walks.
+// These are large non-Go trees that add no formatting signal but cost real
+// wall time to traverse on CI (node_modules, .git). Keep this list short;
+// Bazel's own output symlinks (bazel-*) are already excluded because
+// filepath.WalkDir does not descend into symlinked directories.
+var skipDir = map[string]bool{
+	"node_modules": true,
+	".git":         true,
+}
+
+// goFilesUnder returns every non-symlink .go file beneath root. It skips
+// well-known noise directories (node_modules, .git) and does not descend
+// into symlinked directories, so generated/external trees stay out of the
+// result whatever the caller points at.
 func goFilesUnder(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.Type()&fs.ModeSymlink != 0 || d.IsDir() {
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			if skipDir[d.Name()] {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if strings.HasSuffix(path, ".go") {

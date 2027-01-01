@@ -36,12 +36,12 @@ toolchain instead of two version-matched copies.
   `go install` only on cache miss — D5/PR #77; installed and run with the
   same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
   `GOTOOLCHAIN=local`; the live vulnerability DB
-  query overlaps the Bazel steps) → drift gate (expanded in PR #69; runs
-  `bazelisk run //bazel:gazelle` + `bazelisk mod tidy` +
-  `git diff --exit-code`) → `bazel test //...` (Go tests carry `-race` via
-  `.bazelrc`; `go vet` rides along through the rules_go nogo analyzers) →
-  collect the background govulncheck result (waits for its exit-status file
-  and propagates it; runs even when earlier steps fail via `!cancelled()`).
+  query overlaps the Bazel steps) → **drift gate (`bazelisk run //bazel:gazelle` +
+  `bazelisk mod tidy` + `git diff --exit-code`)** → `bazel test //...`
+  (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
+  rules_go nogo analyzers) → collect the background govulncheck result
+  (waits for its exit-status file and propagates it; runs even when earlier
+  steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
 ## Measured baselines (GitHub ubuntu-latest, Dec 2026)
@@ -72,7 +72,7 @@ measurements, not a fresh baseline for the expanded drift gate):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| Drift gate (`bazel run //bazel:gazelle`) | **60s** | PR #67 measurement; the expanded gate took 70s in [PR #69 CI run 52885125489](https://github.com/jcardarelli/bumped/actions/runs/52885125489)—one run, not yet a steady-state baseline |
+| Drift gate (`bazel run //bazel:gazelle`) | ~60s | PR #67 measurement; the race-flag consistency fix (PR #81) cut analysis time by keeping the analysis cache alive between steps |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
@@ -82,7 +82,7 @@ paths matched. Coverage per minute went up; wall clock went up with it.
 
 ## Lever inventory (evaluated 2026-12-31; none applied)
 
-### L1 — conditional drift step: DEFERRED, leaning rejected
+### L1 — conditional drift step: DEFERRED
 
 Idea: skip `bazel run //bazel:gazelle` when the PR touches no Go inputs
 (`apps/**/*.go`, `libs/**/*.go`, `go.mod`, `go.sum`, `**/BUILD.bazel`,
@@ -105,8 +105,8 @@ The smells that decided against it *at this scale*:
    base ref; `push: main` needs different (or always-on) semantics. Getting
    the push path wrong means main merges stale BUILDs behind a green check.
 
-Revisit trigger: suite grows enough that 60s/PR stings, AND filter
-maintenance gets automated (owned paths, query-derived triggers).
+Revisit trigger: suite grows enough that the ~60s drift gate stings,
+AND filter maintenance gets automated (owned paths, query-derived triggers).
 
 ### L2 — parallel jobs within the one workflow: DEFERRED (growth lever)
 

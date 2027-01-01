@@ -77,7 +77,7 @@ jobs:
             echo "build --build_metadata=BRANCH_NAME=${branch}"
             echo "build --build_metadata=ROLE=CI"
             # Apply race detection to all Bazel commands (not just test), so the
-            # analysis cache survives across the gazelle drift gate (bazel run)
+            # analysis cache survives across the gazelle binary build (on cache miss)
             # and the test invocation. Gazelle is a prebuilt external tool, so
             # there is no compile-time cost from this flag.
             echo "build --@rules_go//go/config:race"
@@ -87,11 +87,11 @@ jobs:
       - name: Check formatting
         run: |
           # Runs the SDK's gofmt (the same one Bazel compiles with) over the
-          # checkout; //bazel/toolchain locates it relative to Bazel's own
-          # output base, so no host toolchain is provisioned. Deliberately
-          # without buildbuddy.bazelrc: the hygiene gates don't consume the
-          # remote cache, and the rc's build-scope race flag would needlessly
-          # compile this wrapper with CGO.
+          # entire checkout. The underlying walk skips .git, node_modules, and
+          # Bazel output symlinks, so this is fast even with a large workspace.
+          # Deliberately without buildbuddy.bazelrc: the hygiene gates don't
+          # consume the remote cache, and the rc's build-scope race flag would
+          # needlessly compile this wrapper with CGO.
           bazelisk run //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
 
       - name: Cache govulncheck binary
