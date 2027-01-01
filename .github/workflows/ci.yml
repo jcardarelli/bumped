@@ -137,16 +137,21 @@ jobs:
           path: /tmp/gazelle
           key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Download gazelle binary if not cached
+      - name: Build and extract gazelle binary if not cached
         if: steps.cache-gazelle.outputs.cache-hit != 'true'
         run: |
-          # Download pre-built gazelle v0.55.0 linux-amd64 from GitHub releases
-          # Version must match gazelle version in MODULE.bazel
-          curl -fsSL -o /tmp/gazelle.tar.gz \
-            https://github.com/bazelbuild/bazel-gazelle/releases/download/v0.55.0/gazelle-v0.55.0-linux-x86_64.tar.gz
-          tar -xzf /tmp/gazelle.tar.gz -C /tmp gazelle
+          # Build gazelle via Bazel (uses correct Go toolchain from MODULE.bazel)
+          # Then extract the actual binary from the runfiles (not the wrapper)
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
+          # The actual binary is in the runfiles tree; find it
+          GAZELLE_BIN=$(find bazel-bin/bazel -name gazelle -type f -executable | grep -v runner | head -1)
+          if [[ -z "${GAZELLE_BIN}" ]]; then
+            echo "::error::Failed to find gazelle binary in runfiles"
+            find bazel-bin -name gazelle -type f 2>/dev/null | head -20
+            exit 1
+          fi
+          cp "${GAZELLE_BIN}" /tmp/gazelle
           chmod +x /tmp/gazelle
-          rm /tmp/gazelle.tar.gz
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
