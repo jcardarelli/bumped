@@ -165,8 +165,29 @@ jobs:
           # its runfiles tree, so it cannot be cached standalone; the
           # go_binary here is a self-contained executable.
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build @gazelle//cmd/gazelle
-          # Find the built binary via the bazel-bin symlink (works on CI runners)
-          gazelle_path=$(find bazel-bin -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
+          # Try multiple strategies to locate the built gazelle binary.
+          # 1. Use cquery to get the bazel-out path, then convert to bazel-bin symlink path
+          # 2. Fall back to finding via bazel-bin symlink
+          # 3. Fall back to finding via output_base
+          gazelle_path=""
+          # Strategy 1: cquery + path conversion
+          cquery_out=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files @gazelle//cmd/gazelle 2>/dev/null | head -1)
+          if [[ -n "${cquery_out}" ]]; then
+            # Convert bazel-out/.../bin/... to bazel-bin/...
+            gazelle_path="${cquery_out/bazel-out\/*\/bin/bazel-bin}"
+            if [[ ! -x "${gazelle_path}" ]]; then
+              gazelle_path=""
+            fi
+          fi
+          # Strategy 2: find via bazel-bin symlink
+          if [[ -z "${gazelle_path}" ]]; then
+            gazelle_path=$(find bazel-bin -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
+          fi
+          # Strategy 3: find via output_base
+          if [[ -z "${gazelle_path}" ]]; then
+            output_base=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" info output_base)
+            gazelle_path=$(find "${output_base}/execroot" -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
+          fi
           # The go_deps extension materializes its repo_config (the
           # generated WORKSPACE mapping Go modules to Bazel repo names)
           # under the output base's external/ tree during module
