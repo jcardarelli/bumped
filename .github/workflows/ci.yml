@@ -141,15 +141,15 @@ jobs:
         if: steps.cache-gazelle.outputs.cache-hit != 'true'
         run: |
           # Build gazelle via Bazel (uses correct Go toolchain from MODULE.bazel)
-          # Use cquery to get the actual binary output path from runfiles
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
-          # Get the runfiles directory for the gazelle binary
-          GAZELLE_RUNFILES=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery //bazel:gazelle --output=files 2>/dev/null | grep 'runfiles.*gazelle$' | head -1)
-          if [[ -n "${GAZELLE_RUNFILES}" && -f "${GAZELLE_RUNFILES}" ]]; then
+          # The gazelle binary is a go_binary with runfiles. The actual binary is in the
+          # runfiles tree at bazel-bin/bazel/gazelle.runfiles/bazel_gazelle/cmd/gazelle/gazelle
+          GAZELLE_RUNFILES="bazel-bin/bazel/gazelle.runfiles/bazel_gazelle/cmd/gazelle/gazelle"
+          if [[ -f "${GAZELLE_RUNFILES}" && -x "${GAZELLE_RUNFILES}" ]]; then
             cp "${GAZELLE_RUNFILES}" /tmp/gazelle
           else
-            echo "::error::Failed to find gazelle binary via cquery"
-            bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery //bazel:gazelle --output=files 2>/dev/null
+            echo "::error::Failed to find gazelle binary at expected runfiles path"
+            find bazel-bin -name gazelle -type f 2>/dev/null | head -20
             exit 1
           fi
           chmod +x /tmp/gazelle
