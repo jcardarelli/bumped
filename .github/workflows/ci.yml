@@ -165,14 +165,8 @@ jobs:
           # its runfiles tree, so it cannot be cached standalone; the
           # go_binary here is a self-contained executable.
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build @gazelle//cmd/gazelle
-          gazelle_path=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files @gazelle//cmd/gazelle)
-          # cquery reports paths relative to the workspace; resolve them
-          # against the workspace root rather than assuming the step's cwd.
-          workspace_root=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" info workspace)
-          case "${gazelle_path}" in
-            /*) ;;
-            *) gazelle_path="${workspace_root}/${gazelle_path}" ;;
-          esac
+          # Find the built binary via the bazel-bin symlink (works on CI runners)
+          gazelle_path=$(find bazel-bin -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
           # The go_deps extension materializes its repo_config (the
           # generated WORKSPACE mapping Go modules to Bazel repo names)
           # under the output base's external/ tree during module
