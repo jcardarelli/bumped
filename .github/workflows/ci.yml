@@ -142,7 +142,9 @@ jobs:
         run: |
           # Build gazelle as a standalone binary (no Bazel runfiles needed)
           # Version must match gazelle version in MODULE.bazel (currently 0.55.0)
-          go build -o /tmp/gazelle github.com/bazelbuild/bazel-gazelle/cmd/gazelle@v0.55.0
+          # go install supports @version syntax; go build does not in module-aware mode
+          go install github.com/bazelbuild/bazel-gazelle/cmd/gazelle@v0.55.0
+          cp "$(go env GOPATH)/bin/gazelle" /tmp/gazelle
           chmod +x /tmp/gazelle
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
