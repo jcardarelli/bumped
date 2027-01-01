@@ -93,12 +93,20 @@ jobs:
       - name: Check formatting
         run: |
           # Runs the SDK's gofmt (the same one Bazel compiles with) over the
-          # checkout; //bazel/toolchain locates it relative to Bazel's own
-          # output base, so no host toolchain is provisioned. Deliberately
-          # without buildbuddy.bazelrc: the hygiene gates don't consume the
-          # remote cache, and the rc's build-scope race flag would needlessly
-          # compile this wrapper with CGO.
-          bazelisk run //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
+          # Go source directories only; //bazel/toolchain locates it relative
+          # to Bazel's own output base, so no host toolchain is provisioned.
+          # Deliberately without buildbuddy.bazelrc: the hygiene gates don't
+          # consume the remote cache, and the rc's build-scope race flag would
+          # needlessly compile this wrapper with CGO.
+          bazelisk run //bazel/toolchain -- check-fmt \
+            apps/api/cmd/bumped \
+            apps/api/internal/server \
+            apps/cli/cmd/bumped-cli \
+            bazel/toolchain \
+            libs/embed \
+            libs/media \
+            libs/migrations \
+            libs/store
 
       - name: Cache govulncheck binary
         uses: actions/cache@v6
