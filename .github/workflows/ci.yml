@@ -77,10 +77,16 @@ jobs:
             echo "build --build_metadata=BRANCH_NAME=${branch}"
             echo "build --build_metadata=ROLE=CI"
             # Apply race detection to all Bazel commands (not just test), so the
-            # analysis cache survives across the gazelle drift gate (bazel run)
+            # analysis cache survives across the gazelle binary build (on cache miss)
             # and the test invocation. Gazelle is a prebuilt external tool, so
             # there is no compile-time cost from this flag.
             echo "build --@rules_go//go/config:race"
+            # Remote execution trial (Team tier): offload compile/test actions to
+            # BuildBuddy shared workers. Falls back to local if toolchains mismatch.
+            # Note: Skyframe analysis (drift gate, loading) remains local.
+            echo "build --remote_executor=grpcs://remote.buildbuddy.io"
+            echo "build --spawn_strategy=remote,local"
+            echo "build --strategy=GoCompile=remote,local --strategy=GoTest=remote,local --strategy=GoLink=remote,local"
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
 
@@ -124,9 +130,28 @@ jobs:
           ) > "${RUNNER_TEMP}/govulncheck.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/govulncheck.pid"
 
+      - name: Cache gazelle binary
+        uses: actions/cache@v4
+        id: cache-gazelle
+        with:
+          path: /tmp/gazelle
+          key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build gazelle with Bazel if not cached
+        if: steps.cache-gazelle.outputs.cache-hit != 'true'
+        run: |
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
+          # Find the gazelle binary (rules_go may place it in gazelle_/ or directly)
+          GAZELLE_BIN=$(find bazel-bin/bazel -name gazelle -type f -executable | head -1)
+          if [[ -z "${GAZELLE_BIN}" ]]; then
+            echo "::error::Failed to find gazelle binary in bazel-bin/bazel"
+            exit 1
+          fi
+          cp "${GAZELLE_BIN}" /tmp/gazelle
+
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
+          /tmp/gazelle
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
