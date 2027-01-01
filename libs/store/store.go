@@ -203,9 +203,9 @@ func (s *Store) Get(id int) (Restaurant, error) {
 // Create inserts a restaurant and returns it with its new ID assigned.
 func (s *Store) Create(r Restaurant) (Restaurant, error) {
 	result, err := s.db.Exec(
-		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, hours, staff, photos, menus, search_text)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Name, r.Stars, r.Address, r.Chef, r.State, r.Website, r.Info, r.Hours, EncodeListField(r.Staff), EncodeListField(r.Photos), EncodeListField(r.Menus), searchDoc(r),
+		`INSERT INTO restaurants (name, stars, address, chef, state, website, info, phone, hours, staff, photos, menus, search_text)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Name, r.Stars, r.Address, r.Chef, r.State, r.Website, r.Info, r.Phone, r.Hours, EncodeListField(r.Staff), EncodeListField(r.Photos), EncodeListField(r.Menus), searchDoc(r),
 	)
 	if err != nil {
 		return Restaurant{}, err
@@ -232,6 +232,7 @@ type Patch struct {
 	State   *string
 	Website *string
 	Info    *string
+	Phone   *string
 	Hours   *string
 	Staff   *[]string
 	Photos  *[]string
@@ -241,7 +242,7 @@ type Patch struct {
 // IsEmpty reports whether the patch changes no fields.
 func (p Patch) IsEmpty() bool {
 	return p.Name == nil && p.Stars == nil && p.Address == nil && p.Chef == nil &&
-		p.State == nil && p.Website == nil && p.Info == nil && p.Hours == nil &&
+		p.State == nil && p.Website == nil && p.Info == nil && p.Phone == nil && p.Hours == nil &&
 		p.Staff == nil && p.Photos == nil && p.Menus == nil
 }
 
@@ -286,6 +287,9 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 	if patch.Info != nil {
 		current.Info = *patch.Info
 	}
+	if patch.Phone != nil {
+		current.Phone = *patch.Phone
+	}
 	if patch.Hours != nil {
 		current.Hours = *patch.Hours
 	}
@@ -301,9 +305,9 @@ func (s *Store) Update(id int, patch Patch) (Restaurant, error) {
 
 	result, err := tx.Exec(
 		`UPDATE restaurants
-		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, hours = ?, staff = ?, photos = ?, menus = ?, search_text = ?
+		 SET name = ?, stars = ?, address = ?, chef = ?, state = ?, website = ?, info = ?, phone = ?, hours = ?, staff = ?, photos = ?, menus = ?, search_text = ?
 		 WHERE id = ?`,
-		current.Name, current.Stars, current.Address, current.Chef, current.State, current.Website, current.Info, current.Hours,
+		current.Name, current.Stars, current.Address, current.Chef, current.State, current.Website, current.Info, current.Phone, current.Hours,
 		EncodeListField(current.Staff), EncodeListField(current.Photos), EncodeListField(current.Menus), searchDoc(current), current.ID,
 	)
 	if err != nil {

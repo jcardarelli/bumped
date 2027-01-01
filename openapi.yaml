@@ -669,7 +669,7 @@ components:
     Restaurant:
       type: object
       description: A restaurant as stored and returned by the API.
-      required: [id, name, stars, address, chef, state, website, info, hours, staff, photos, menus]
+      required: [id, name, stars, address, chef, state, website, info, phone, hours, staff, photos, menus]
       properties:
         id:
           type: integer
@@ -698,6 +698,9 @@ components:
         info:
           type: string
           example: Tasting menu only on Fridays.
+        phone:
+          type: string
+          example: +39 011 555 0102
         hours:
           type: string
           example: Tue–Sat 19:00–23:00
@@ -736,6 +739,8 @@ components:
           type: string
         info:
           type: string
+        phone:
+          type: string
         hours:
           type: string
         staff:
@@ -773,6 +778,8 @@ components:
           type: string
         info:
           type: string
+        phone:
+          type: string
         hours:
           type: string
         staff:
@@ -808,6 +815,8 @@ components:
         website:
           type: string
         info:
+          type: string
+        phone:
           type: string
         hours:
           type: string
@@ -845,6 +854,8 @@ components:
         website:
           type: string
         info:
+          type: string
+        phone:
           type: string
         hours:
           type: string
