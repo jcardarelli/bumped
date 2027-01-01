@@ -137,14 +137,13 @@ jobs:
           path: /tmp/gazelle
           key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Build gazelle with Go if not cached
+      - name: Build gazelle with Bazel if not cached
         if: steps.cache-gazelle.outputs.cache-hit != 'true'
         run: |
-          # Build gazelle as a standalone binary (no Bazel runfiles needed)
-          # Version must match gazelle version in MODULE.bazel (currently 0.55.0)
-          # go install supports @version syntax; go build does not in module-aware mode
-          go install github.com/bazelbuild/bazel-gazelle/cmd/gazelle@v0.55.0
-          cp "$(go env GOPATH)/bin/gazelle" /tmp/gazelle
+          # Build gazelle via Bazel (uses correct Go toolchain from MODULE.bazel)
+          # The output is at bazel-bin/bazel/gazelle (not the runfiles wrapper)
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
+          cp bazel-bin/bazel/gazelle /tmp/gazelle
           chmod +x /tmp/gazelle
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
