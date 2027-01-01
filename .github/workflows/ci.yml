@@ -86,15 +86,24 @@ jobs:
             # and the test invocation. Gazelle is a prebuilt external tool, so
             # there is no compile-time cost from this flag.
             echo "build --@rules_go//go/config:race"
-            # Remote execution trial (Team tier): offload compile/test actions to
-            # BuildBuddy shared workers. Falls back to local if toolchains mismatch.
-            # Note: Skyframe analysis (drift gate, loading) remains local.
-            # Only pushes to main: BuildBuddy rejects execution with a
-            # read-only key, so PR builds (see above) stay local.
+            # Remote execution trial (Team tier): offload compile actions to
+            # BuildBuddy shared workers. Note: Skyframe analysis (drift gate,
+            # loading) remains local. Only pushes to main: BuildBuddy rejects
+            # execution with a read-only key, so PR builds (see above) stay local.
+            # GoLink and GoTest stay local: race-enabled test binaries link via
+            # cgo external linking, which needs the host libresolv (res_search).
+            # The worker image lacks a usable one, so remote links fail with
+            # "undefined reference to res_search" (first seen on the main run
+            # after #85, 2027-01-01), and remotely executed test binaries would
+            # hit the same missing library at load time. Bazel does not fall
+            # back to local for genuine action failures, so pin both here until
+            # the worker image ships libresolv.
             if [[ "${remote_exec}" == "true" ]]; then
               echo "build --remote_executor=grpcs://remote.buildbuddy.io"
               echo "build --spawn_strategy=remote,local"
-              echo "build --strategy=GoCompile=remote,local --strategy=GoTest=remote,local --strategy=GoLink=remote,local"
+              echo "build --strategy=GoCompile=remote,local"
+              echo "build --strategy=GoLink=local"
+              echo "build --strategy=GoTest=local"
             fi
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
