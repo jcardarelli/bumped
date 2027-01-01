@@ -36,8 +36,12 @@ toolchain instead of two version-matched copies.
   `go install` only on cache miss — D5/PR #77; installed and run with the
   same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
   `GOTOOLCHAIN=local`; the live vulnerability DB
-  query overlaps the Bazel steps) → **drift gate (`bazelisk run //bazel:gazelle` +
-  `bazelisk mod tidy` + `git diff --exit-code`)** → `bazel test //...`
+  query overlaps the Bazel steps) → **drift gate (runs the cached,
+  standalone `@gazelle//cmd/gazelle` executable from `/tmp/gazelle-cache`,
+  invoked as `update -bzlmod -repo_config <cached WORKSPACE>`, plus
+  `bazelisk mod tidy` + `git diff --exit-code`; on cache miss, builds the
+  executable and the generated repo_config once with `bazel build` and
+  caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
   rules_go nogo analyzers) → collect the background govulncheck result
   (waits for its exit-status file and propagates it; runs even when earlier
@@ -72,7 +76,7 @@ measurements, not a fresh baseline for the expanded drift gate):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| Drift gate (`bazel run //bazel:gazelle`) | ~60s | PR #67 measurement; the race-flag consistency fix (PR #81) cut analysis time by keeping the analysis cache alive between steps |
+| **Drift gate (cached gazelle binary)** | **~5–10s** | **Gazelle executable + generated repo_config cached via `actions/cache` (keyed on gazelle version, OS/arch, and hashes of `MODULE.bazel*`/`go.mod`/`go.sum`); runs standalone without Skyframe analysis. On cold cache, `bazel build @gazelle//cmd/gazelle` takes ~60s once.** |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
@@ -82,7 +86,7 @@ paths matched. Coverage per minute went up; wall clock went up with it.
 
 ## Lever inventory (evaluated 2026-12-31; none applied)
 
-### L1 — conditional drift step: DEFERRED
+### L1 — conditional drift step: DEFERRED, leaning rejected (superseded by cached gazelle binary)
 
 Idea: skip `bazel run //bazel:gazelle` when the PR touches no Go inputs
 (`apps/**/*.go`, `libs/**/*.go`, `go.mod`, `go.sum`, `**/BUILD.bazel`,
@@ -105,7 +109,19 @@ The smells that decided against it *at this scale*:
    base ref; `push: main` needs different (or always-on) semantics. Getting
    the push path wrong means main merges stale BUILDs behind a green check.
 
+<<<<<<< HEAD
 Revisit trigger: suite grows enough that the ~60s drift gate stings,
+=======
+**Update (2026-12): The cached gazelle binary approach (implemented in PR
+#83) eliminates the ~60s Skyframe analysis on cache hits by running a
+pre-built gazelle binary instead of `bazel run //bazel:gazelle`. The drift
+gate now takes ~5–10s on cache hits, making conditional skipping less
+urgent. The cache is keyed on gazelle version + OS/arch plus hashes of the
+module inputs, so it persists across PRs and branches and rebuilds when
+dependencies change.**
+
+Revisit trigger: suite grows enough that even the fast drift gate stings,
+>>>>>>> 7429485 (perf: cache gazelle binary to eliminate Skyframe analysis in drift gate)
 AND filter maintenance gets automated (owned paths, query-derived triggers).
 
 ### L2 — parallel jobs within the one workflow: DEFERRED (growth lever)
