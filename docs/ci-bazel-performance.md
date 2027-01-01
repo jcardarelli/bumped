@@ -13,6 +13,14 @@ SDK Bazel itself downloads (the `go_sdk` pin in MODULE.bazel) through a small
 helper (`//bazel/toolchain`), so a CI run provisions exactly one Go
 toolchain instead of two version-matched copies.
 
+> **Update (2026-12-30, `chore/drop-react-spa`):** the React SPA and its
+> rules_js/pnpm Bazel toolchain were removed; server-side rendering (htmx
+> templates) is the UI direction. Every reference below to the SPA bundle,
+> generated-client drift, frontend node_modules, pnpm-lock dep churn, or the
+> Bazel-hosted Spectral lint is historical: those targets no longer exist,
+> Spectral now runs as a native CI step over the root manifest pin, and none
+> of the measurements were re-baselined against the reduced target set.
+
 ## Current shape
 
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required

@@ -2,7 +2,7 @@
 
 Home for non-Go services in the bumped monorepo (e.g. ingest workers,
 sidecars written in languages other than Go). Existing code lives under
-`apps/` (api, cli, frontend) with shared Go packages in `libs/`; new
+`apps/` (api, cli) with shared Go packages in `libs/`; new
 non-Go services go here, not into those trees.
 
 ## Conventions
@@ -16,9 +16,8 @@ non-Go services go here, not into those trees.
   a future Bazel migration can adopt package-by-package.
 - Services communicate only through the shared contracts at the repository
   root (`openapi.yaml` today). Consumers generate typed clients from the
-  spec (see `apps/frontend/package.json` → `gen:api`) and commit the generated
-  output; importing another service's source code across a language boundary
-  is not allowed.
+  spec and commit the generated artifacts; importing another service's source
+  code across a language boundary is not allowed.
 - Each service gets its own path-filtered CI workflow under
   `.github/workflows/` and, once it needs deployment artifacts, its own job
   in the release/docker workflows (or a chart under `helm/`).

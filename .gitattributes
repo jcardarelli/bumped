@@ -6,7 +6,6 @@ go.sum text eol=lf
 BUILD.bazel text eol=lf
 MODULE.bazel text eol=lf
 .bazelrc text eol=lf
-apps/frontend/src/api/schema.d.ts text eol=lf
 MODULE.bazel.lock text eol=lf
 .bazelignore text eol=lf
 .bazelversion text eol=lf
