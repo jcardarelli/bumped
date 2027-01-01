@@ -169,6 +169,9 @@ jobs:
           # are never materialized into bazel-bin, so the binary would not
           # exist locally to copy. Force the download for this build only.
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build @gazelle//cmd/gazelle --remote_download_minimal=false
+          # Debug: show workspace and bazel-bin
+          echo "Workspace: $(pwd)"
+          ls -la bazel-bin 2>/dev/null | head -20 || echo "bazel-bin not found"
           # Try multiple strategies to locate the built gazelle binary.
           # 1. Use cquery to get the bazel-out path, then convert to bazel-bin symlink path
           # 2. Fall back to finding via bazel-bin symlink
@@ -176,9 +179,11 @@ jobs:
           gazelle_path=""
           # Strategy 1: cquery + path conversion
           cquery_out=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files @gazelle//cmd/gazelle 2>/dev/null | head -1)
+          echo "cquery_out: ${cquery_out}"
           if [[ -n "${cquery_out}" ]]; then
             # Convert bazel-out/.../bin/... to bazel-bin/...
             gazelle_path="${cquery_out/bazel-out\/*\/bin/bazel-bin}"
+            echo "Converted path: ${gazelle_path}"
             if [[ ! -x "${gazelle_path}" ]]; then
               gazelle_path=""
             fi
@@ -186,11 +191,13 @@ jobs:
           # Strategy 2: find via bazel-bin symlink
           if [[ -z "${gazelle_path}" ]]; then
             gazelle_path=$(find bazel-bin -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
+            echo "Found via find: ${gazelle_path}"
           fi
           # Strategy 3: find via output_base
           if [[ -z "${gazelle_path}" ]]; then
             output_base=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" info output_base)
             gazelle_path=$(find "${output_base}/execroot" -name gazelle -type f -executable 2>/dev/null | grep -E 'gazelle.*/gazelle$' | head -1)
+            echo "Found via output_base: ${gazelle_path}"
           fi
           # The go_deps extension materializes its repo_config (the
           # generated WORKSPACE mapping Go modules to Bazel repo names)
