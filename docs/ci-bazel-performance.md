@@ -33,14 +33,13 @@ toolchain instead of two version-matched copies.
   outside buildbuddy.bazelrc so the build-scope race flag doesn't compile the
   wrapper with CGO) → start background
   govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
-<<<<<<< Updated upstream
   `go install` only on cache miss — D5/PR #77; installed and run with the
   same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
   `GOTOOLCHAIN=local`; the live vulnerability DB
   query overlaps the Bazel steps) → **drift gate (runs a cached, pre-built
   gazelle binary from `/tmp/gazelle` + `bazelisk mod tidy` +
-  `git diff --exit-code`; on cache miss, builds gazelle once with
-  `bazel build //bazel:gazelle` and caches the binary)** → `bazel test //...`
+  `git diff --exit-code`; on cache miss, builds the gazelle Go binary
+  with `bazel build @gazelle//cmd/gazelle` and caches it)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
   rules_go nogo analyzers) → collect the background govulncheck result
   (waits for its exit-status file and propagates it; runs even when earlier
@@ -75,7 +74,7 @@ measurements, not a fresh baseline for the expanded drift gate):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| **Drift gate (cached gazelle binary)** | **~5–10s** | **Gazelle binary cached via `actions/cache`; runs standalone without Skyframe analysis. On cold cache, `bazel build //bazel:gazelle` takes ~60s once.** |
+| **Drift gate (cached gazelle binary)** | **~5–10s** | **Gazelle binary cached via `actions/cache`; runs standalone without Skyframe analysis. On cold cache, `bazel build @gazelle//cmd/gazelle` takes ~60s once.** |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
@@ -109,7 +108,7 @@ The smells that decided against it *at this scale*:
    the push path wrong means main merges stale BUILDs behind a green check.
 
 **Update (2026-12): The cached gazelle binary approach (implemented in PR
-#XX) eliminates the ~60s Skyframe analysis on cache hits by running a
+#84) eliminates the ~60s Skyframe analysis on cache hits by running a
 pre-built gazelle binary instead of `bazel run //bazel:gazelle`. The drift
 gate now takes ~5–10s on cache hits, making conditional skipping less
 urgent. The cache is keyed on gazelle version + OS/arch, so it persists
