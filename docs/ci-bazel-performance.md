@@ -84,7 +84,7 @@ paths matched. Coverage per minute went up; wall clock went up with it.
 
 ## Lever inventory (evaluated 2026-12-31; none applied)
 
-### L1 — conditional drift step: DEFERRED, leaning rejected (superseded by cached gazelle binary)
+### L1 — conditional drift step: DEFERRED
 
 Idea: skip `bazel run //bazel:gazelle` when the PR touches no Go inputs
 (`apps/**/*.go`, `libs/**/*.go`, `go.mod`, `go.sum`, `**/BUILD.bazel`,
@@ -107,14 +107,7 @@ The smells that decided against it *at this scale*:
    base ref; `push: main` needs different (or always-on) semantics. Getting
    the push path wrong means main merges stale BUILDs behind a green check.
 
-**Update (2026-12): The cached gazelle binary approach (implemented in PR
-#84) eliminates the ~60s Skyframe analysis on cache hits by running a
-pre-built gazelle binary instead of `bazel run //bazel:gazelle`. The drift
-gate now takes ~5–10s on cache hits, making conditional skipping less
-urgent. The cache is keyed on gazelle version + OS/arch, so it persists
-across PRs and branches.**
-
-Revisit trigger: suite grows enough that even the fast drift gate stings,
+Revisit trigger: suite grows enough that the ~60s drift gate stings,
 AND filter maintenance gets automated (owned paths, query-derived triggers).
 
 ### L2 — parallel jobs within the one workflow: DEFERRED (growth lever)

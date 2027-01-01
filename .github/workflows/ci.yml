@@ -124,32 +124,9 @@ jobs:
           ) > "${RUNNER_TEMP}/govulncheck.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/govulncheck.pid"
 
-      - name: Cache gazelle binary
-        uses: actions/cache@v4
-        id: cache-gazelle
-        with:
-          path: /tmp/gazelle
-          key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Build and extract gazelle binary if not cached
-        if: steps.cache-gazelle.outputs.cache-hit != 'true'
-        run: |
-          # Build the actual gazelle Go binary (not the sh_binary wrapper).
-          # Override --remote_download_minimal to ensure the binary is on disk.
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build \
-            @gazelle//cmd/gazelle --remote_download_outputs=all
-          # Find the gazelle binary (go_binary places it under a <name>_ directory).
-          GAZELLE_BIN=$(find -L bazel-bin/external -name gazelle -type f -executable | head -1)
-          if [[ -z "${GAZELLE_BIN}" ]]; then
-            echo "::error::Failed to find gazelle binary in bazel-bin/external"
-            find -L bazel-bin -name gazelle -type f 2>/dev/null | head -20
-            exit 1
-          fi
-          cp "${GAZELLE_BIN}" /tmp/gazelle
-
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          /tmp/gazelle
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" run //bazel:gazelle
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
