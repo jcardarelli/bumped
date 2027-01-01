@@ -1,6 +1,8 @@
 *.sh text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+# Go sources must stay LF so gofmt agrees on Windows checkouts too.
+*.go text eol=lf
 # Starlark files are parsed by Bazel; keep them LF everywhere.
 *.bzl text eol=lf
 BUILD.bazel text eol=lf
