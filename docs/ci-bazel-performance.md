@@ -36,10 +36,8 @@ toolchain instead of two version-matched copies.
   `go install` only on cache miss — D5/PR #77; installed and run with the
   same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
   `GOTOOLCHAIN=local`; the live vulnerability DB
-  query overlaps the Bazel steps) → **drift gate (runs a cached, pre-built
-  gazelle binary from `/tmp/gazelle` + `bazelisk mod tidy` +
-  `git diff --exit-code`; on cache miss, builds the gazelle Go binary
-  with `bazel build @gazelle//cmd/gazelle` and caches it)** → `bazel test //...`
+  query overlaps the Bazel steps) → **drift gate (`bazelisk run //bazel:gazelle` +
+  `bazelisk mod tidy` + `git diff --exit-code`)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
   rules_go nogo analyzers) → collect the background govulncheck result
   (waits for its exit-status file and propagates it; runs even when earlier
@@ -74,7 +72,7 @@ measurements, not a fresh baseline for the expanded drift gate):
 | Setup (checkout, setup-go, bazelisk) | ~8s | |
 | Bazel cache restore/extract | 31s | tar of `~/.cache/bazel` |
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
-| **Drift gate (cached gazelle binary)** | **~5–10s** | **Gazelle binary cached via `actions/cache`; runs standalone without Skyframe analysis. On cold cache, `bazel build @gazelle//cmd/gazelle` takes ~60s once.** |
+| Drift gate (`bazel run //bazel:gazelle`) | ~60s | PR #67 measurement; the race-flag consistency fix (PR #81) cut analysis time by keeping the analysis cache alive between steps |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
