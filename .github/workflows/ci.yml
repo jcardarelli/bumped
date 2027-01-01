@@ -164,7 +164,11 @@ jobs:
           # repo. //bazel:gazelle is a sh_binary launcher that depends on
           # its runfiles tree, so it cannot be cached standalone; the
           # go_binary here is a self-contained executable.
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build @gazelle//cmd/gazelle
+          # --remote_download_minimal=false: the generated rc sets
+          # --remote_download_minimal, under which remote-cache-hit outputs
+          # are never materialized into bazel-bin, so the binary would not
+          # exist locally to copy. Force the download for this build only.
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build @gazelle//cmd/gazelle --remote_download_minimal=false
           # Try multiple strategies to locate the built gazelle binary.
           # 1. Use cquery to get the bazel-out path, then convert to bazel-bin symlink path
           # 2. Fall back to finding via bazel-bin symlink
