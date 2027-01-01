@@ -214,6 +214,27 @@ re-verify `//...` and update AGENTS.md.
   golangci-lint follow-up note.
 - **Remote cache now.** Legitimate at monorepo scale, an ops commitment for
   a 4-minute loop. Listed under L2's revisit trigger instead. *Superseded by D4: BuildBuddy hosted remote cache + BES adopted via PR #73.*
+- **Remote execution (BuildBuddy shared workers).** Tried for `main` pushes in
+  #83 (Team-tier trial: `--remote_executor` + `--spawn_strategy=remote,local`),
+  narrowed in #86 after the first failure, pulled after the second. Two
+  independent worker-image incompatibilities, both deterministic:
+  1. Remote `GoLink` of a race-enabled binary fails — cgo external linking
+     needs the host `libresolv`, which the workers lack (`undefined reference
+     to res_search`; main run after #85, 2027-01-01).
+  2. Remotely executed test binaries fail at startup — they are linked
+     against the runners' newer glibc, and the workers' `libc.so.6` predates
+     it (`GLIBC_2.32`/`GLIBC_2.34 not found`; main run after #86).
+     `--strategy=GoTest=local` does not prevent this: Bazel's test-execution
+     actions are not in the `GoTest` strategy category, so they fall through
+     to the global `--spawn_strategy`.
+  The upside never materialized either: the same invalidated change took
+  18.0s with everything local vs 18.2s with 20 actions executed remotely —
+  per-action round-trip overhead cancels the parallelism at ~20–40 actions
+  per run. Remote cache + BES (D4) are unaffected and remain the win (PR test
+  steps: 274 cache hits, 16.2s). Revisit triggers: a worker image with glibc
+  >= the runners' and libresolv present (or a custom executor image), a
+  target set large enough that GoCompile dominates the run, and a verified
+  mechanism to keep test actions local. *Decision: D6.*
 
 ## Re-measurement recipes
 
@@ -290,6 +311,15 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   support (golang/go#61494, unplanned: rules_go's package driver does not
   supply module-version mappings) and a cached `bazel test` result would go
   stale exactly as the DB changes.
+- **D6 (2027-01-01):** pull remote execution entirely; keep remote cache +
+  BES. The trial shipped in #83, was narrowed in #86 (GoLink/GoTest pinned
+  local), and still failed on the next main run — Bazel's test-execution
+  actions are not covered by `--strategy=GoTest`, and the workers' glibc is
+  older than the runners', so runner-linked test binaries cannot start there.
+  With the compile offload measured at ~0s at this repo's scale, the trial
+  had no remaining upside. Evidence and revisit triggers: "Evaluated and
+  rejected" above. *Executed:* this PR; watch the first main run after merge
+  for green.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
