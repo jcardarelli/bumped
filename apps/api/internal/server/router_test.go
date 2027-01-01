@@ -63,6 +63,7 @@ func createTestRestaurant(t *testing.T, router http.Handler) store.Restaurant {
 		"state":   {"IL"},
 		"website": {"https://www.alinearestaurant.com"},
 		"info":    {"Chicago tasting menu"},
+		"phone":   {"+1 312-475-2755"},
 	}
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	requireStatus(t, writer, http.StatusCreated)
@@ -101,9 +102,11 @@ func TestRestaurantCRUD(t *testing.T) {
 	requireStatus(t, writer, http.StatusOK)
 	assert.Contains(t, writer.Body.String(), "Grant Achatz")
 	assert.Contains(t, writer.Body.String(), "Chicago tasting menu")
+	// html/template escapes "+" as "&#43;"; match the stable digits.
+	assert.Contains(t, writer.Body.String(), "312-475-2755")
 
 	// Partial update: URL ID is authoritative and omitted fields are preserved.
-	form := url.Values{"updateId": {"99999"}, "updateName": {"Updated Alinea"}}
+	form := url.Values{"updateId": {"99999"}, "updateName": {"Updated Alinea"}, "updatePhone": {"+1 312-555-0199"}}
 	writer = performRequest(router, http.MethodPatch, fmt.Sprintf("/api/v1/restaurant/update/%d", created.ID), "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	requireStatus(t, writer, http.StatusOK)
 
@@ -113,6 +116,7 @@ func TestRestaurantCRUD(t *testing.T) {
 	}
 	assert.Equal(t, created.ID, updated.ID)
 	assert.Equal(t, "Updated Alinea", updated.Name)
+	assert.Equal(t, "+1 312-555-0199", updated.Phone)
 	assert.Equal(t, created.Chef, updated.Chef)
 	assert.Equal(t, created.Info, updated.Info)
 
@@ -196,7 +200,7 @@ func TestGetRestaurantsJSONNegotiation(t *testing.T) {
 
 func TestCreateJSON(t *testing.T) {
 	router, _ := newTestRouter(t)
-	body := []byte(`{"name":"Le Bernardin","stars":3,"address":"155 W 51st St","chef":"Eric Ripert","state":"NY","website":"https://example.com","info":"Seafood"}`)
+	body := []byte(`{"name":"Le Bernardin","stars":3,"address":"155 W 51st St","chef":"Eric Ripert","state":"NY","website":"https://example.com","info":"Seafood","phone":"+1 212-555-0100"}`)
 	writer := performRequest(router, http.MethodPost, "/api/v1/restaurant/create", "application/json", body, nil)
 	requireStatus(t, writer, http.StatusCreated)
 
@@ -206,6 +210,7 @@ func TestCreateJSON(t *testing.T) {
 	}
 	assert.Equal(t, "Le Bernardin", created.Name)
 	assert.Equal(t, 3, created.Stars)
+	assert.Equal(t, "+1 212-555-0100", created.Phone)
 }
 
 func TestInvalidInputsReturn4xxWithoutPoisoningDB(t *testing.T) {

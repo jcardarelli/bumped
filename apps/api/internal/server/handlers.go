@@ -233,6 +233,7 @@ func (h *restaurantHandler) createRestaurant(w http.ResponseWriter, r *http.Requ
 		State:   optionalValue(fields.State),
 		Website: optionalValue(fields.Website),
 		Info:    optionalValue(fields.Info),
+		Phone:   optionalValue(fields.Phone),
 		Hours:   optionalValue(fields.Hours),
 		Staff:   fields.Staff,
 		Photos:  fields.Photos,
@@ -315,6 +316,10 @@ func (h *restaurantHandler) updateRestaurant(w http.ResponseWriter, r *http.Requ
 	if fields.Info != nil {
 		value := strings.TrimSpace(*fields.Info)
 		patch.Info = &value
+	}
+	if fields.Phone != nil {
+		value := strings.TrimSpace(*fields.Phone)
+		patch.Phone = &value
 	}
 	if fields.Hours != nil {
 		value := strings.TrimSpace(*fields.Hours)

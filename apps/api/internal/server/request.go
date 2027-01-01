@@ -17,6 +17,7 @@ type restaurantFields struct {
 	Website *string
 	Info    *string
 	Hours   *string
+	Phone   *string
 	Staff   []string
 	Photos  []string
 	Menus   []string
@@ -31,6 +32,7 @@ type jsonRestaurantFields struct {
 	Website *string         `json:"website"`
 	Info    *string         `json:"info"`
 	Hours   *string         `json:"hours"`
+	Phone   *string         `json:"phone"`
 	Staff   []string        `json:"staff"`
 	Photos  []string        `json:"photos"`
 	Menus   []string        `json:"menus"`
@@ -78,6 +80,7 @@ func parseRestaurantFields(w http.ResponseWriter, r *http.Request) (restaurantFi
 			Website: firstPostForm(r, "website", "updateWebsite"),
 			Info:    firstPostForm(r, "info", "updateInfo"),
 			Hours:   firstPostForm(r, "hours", "updateHours"),
+			Phone:   firstPostForm(r, "phone", "updatePhone"),
 			Staff:   r.PostForm["staff"],
 			Photos:  r.PostForm["photos"],
 			Menus:   r.PostForm["menus"],
@@ -112,6 +115,7 @@ func parseRestaurantFields(w http.ResponseWriter, r *http.Request) (restaurantFi
 		Website: payload.Website,
 		Info:    payload.Info,
 		Hours:   payload.Hours,
+		Phone:   payload.Phone,
 		Staff:   payload.Staff,
 		Photos:  payload.Photos,
 		Menus:   payload.Menus,
