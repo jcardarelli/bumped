@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
 
 - **Commits**: Make one commit per fix (or logical change); do not bundle unrelated fixes into a single commit.
 - **Pull Requests**: Always use the repository's pull request template (`.github/pull_request_template.md`) for any new GitHub PR. When using the GitHub CLI, pass `-T .github/pull_request_template.md` to `gh pr create` and fill in every section of the body before submitting.
+- **Template sections are narrative, not forms.** The template's sub-bullets and HTML comments guide *what to think about*, not what to mechanically fill. Answer each section in natural prose (one or more long lines per thought). A single coherent paragraph under `## Product` that covers the intent reads better than stubs for every sub-bullet.
 - **Dependencies**: Managed with `go.mod` and `go.sum` only — the repository does **not** use a `vendor/` directory. Run `go mod tidy` after changing dependencies and use `-mod=readonly` for reproducible builds.
 - **Database Placeholders**: Use `?` for SQLite parameter placeholders in SQL queries.
 - **Error Handling**: 
