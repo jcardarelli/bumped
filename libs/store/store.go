@@ -36,6 +36,7 @@ type Restaurant struct {
 	Photos  []string `json:"photos"`
 	Website string   `json:"website"`
 	Info    string   `json:"info"`
+	Phone   string   `json:"phone"`
 	Menus   []string `json:"menus"`
 }
 
@@ -45,7 +46,7 @@ type RowScanner interface {
 }
 
 // Columns lists the restaurant columns in the order ScanRestaurant expects.
-const Columns = "id, name, stars, address, chef, state, website, info, hours, staff, photos, menus"
+const Columns = "id, name, stars, address, chef, state, website, info, phone, hours, staff, photos, menus"
 
 // ScanRestaurant decodes one restaurant row. The four detail columns
 // (hours, staff, photos, menus) tolerate NULL values on legacy databases;
@@ -53,11 +54,13 @@ const Columns = "id, name, stars, address, chef, state, website, info, hours, st
 func ScanRestaurant(scanner RowScanner) (Restaurant, error) {
 	var r Restaurant
 	var hours, staff, photos, menus sql.NullString
-	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &hours, &staff, &photos, &menus)
+	var phone sql.NullString
+	err := scanner.Scan(&r.ID, &r.Name, &r.Stars, &r.Address, &r.Chef, &r.State, &r.Website, &r.Info, &phone, &hours, &staff, &photos, &menus)
 	if err != nil {
 		return r, err
 	}
 	r.Hours = hours.String
+	r.Phone = phone.String
 	// List fields always deserialize to a non-nil slice: the API contract
 	// documents them as required arrays, so JSON consumers must never see
 	// null where openapi.yaml promises [].
