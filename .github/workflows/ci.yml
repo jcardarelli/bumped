@@ -50,14 +50,19 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
             # PR builds: read-only key. Can read cache + write BES events;
             # cannot upload to the cache (server-enforced by the key scope).
+            # BuildBuddy rejects remote execution with a read-only key, so
+            # PR builds keep local execution; only pushes to main (full key)
+            # may use the remote executor.
             [[ -n "${BUILD_BUDDY_READONLY_API_KEY}" ]] || exit 0
             api_key="${BUILD_BUDDY_READONLY_API_KEY}"
             extra_flags="--remote_upload_local_results=false"
+            remote_exec=false
           else
             # Push to main: full-access key with cache writes + BES telemetry.
             [[ -n "${BUILD_BUDDY_API_KEY}" ]] || exit 0
             api_key="${BUILD_BUDDY_API_KEY}"
             extra_flags=""
+            remote_exec=true
           fi
 
           # Group invocations in the BuildBuddy UI by repository, branch, and role
@@ -84,9 +89,13 @@ jobs:
             # Remote execution trial (Team tier): offload compile/test actions to
             # BuildBuddy shared workers. Falls back to local if toolchains mismatch.
             # Note: Skyframe analysis (drift gate, loading) remains local.
-            echo "build --remote_executor=grpcs://remote.buildbuddy.io"
-            echo "build --spawn_strategy=remote,local"
-            echo "build --strategy=GoCompile=remote,local --strategy=GoTest=remote,local --strategy=GoLink=remote,local"
+            # Only pushes to main: BuildBuddy rejects execution with a
+            # read-only key, so PR builds (see above) stay local.
+            if [[ "${remote_exec}" == "true" ]]; then
+              echo "build --remote_executor=grpcs://remote.buildbuddy.io"
+              echo "build --spawn_strategy=remote,local"
+              echo "build --strategy=GoCompile=remote,local --strategy=GoTest=remote,local --strategy=GoLink=remote,local"
+            fi
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
 
@@ -130,32 +139,55 @@ jobs:
           ) > "${RUNNER_TEMP}/govulncheck.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/govulncheck.pid"
 
+      # Cache the standalone Gazelle executable plus the generated
+      # repository configuration (the go_deps extension's
+      # @bazel_gazelle_go_repository_config//:WORKSPACE, which maps
+      # external Go modules to their Bazel repo names). Both are
+      # deterministic functions of the module inputs, so the key hashes
+      # them: any dependency change invalidates the cache and rebuilds.
+      # The cache directory holds exactly two files:
+      #   gazelle    — the @gazelle//cmd/gazelle executable (not the
+      #                //bazel:gazelle shell launcher, which needs runfiles)
+      #   WORKSPACE  — the generated repo_config file
       - name: Cache gazelle binary
         uses: actions/cache@v4
         id: cache-gazelle
         with:
-          path: /tmp/gazelle
-          key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}
+          path: /tmp/gazelle-cache
+          key: gazelle-v0.55.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'go.mod', 'go.sum') }}
 
       - name: Build and extract gazelle binary if not cached
         if: steps.cache-gazelle.outputs.cache-hit != 'true'
         run: |
-          # Build gazelle via Bazel (uses correct Go toolchain from MODULE.bazel)
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build //bazel:gazelle
-          # The gazelle binary is a go_binary; the built binary is at bazel-bin/bazel/gazelle
-          GAZELLE_BIN="bazel-bin/bazel/gazelle"
-          if [[ -f "${GAZELLE_BIN}" && -x "${GAZELLE_BIN}" ]]; then
-            cp "${GAZELLE_BIN}" /tmp/gazelle
-          else
-            echo "::error::Failed to find gazelle binary at expected path"
-            find bazel-bin -name gazelle -type f 2>/dev/null | head -20
+          # Build via Bazel so the pinned rules_go SDK (MODULE.bazel) is
+          # used, never a runner-host Go. //bazel:gazelle is a sh_binary
+          # launcher that depends on its runfiles tree, so build the real
+          # executable target and the repo_config file instead, then locate
+          # their outputs with cquery rather than guessing paths.
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" build \
+            @gazelle//cmd/gazelle \
+            @bazel_gazelle_go_repository_config//:WORKSPACE
+          gazelle_path=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files @gazelle//cmd/gazelle)
+          repo_config_path=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files @bazel_gazelle_go_repository_config//:WORKSPACE)
+          if [[ ! -x "${gazelle_path}" || ! -f "${repo_config_path}" ]]; then
+            echo "::error::Could not locate built gazelle binary or repo_config (gazelle=${gazelle_path}, repo_config=${repo_config_path})"
             exit 1
           fi
-          chmod +x /tmp/gazelle
+          mkdir -p /tmp/gazelle-cache
+          cp "${gazelle_path}" /tmp/gazelle-cache/gazelle
+          cp "${repo_config_path}" /tmp/gazelle-cache/WORKSPACE
+          chmod +x /tmp/gazelle-cache/gazelle
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
-          /tmp/gazelle
+          # Standalone equivalent of `bazelisk run //bazel:gazelle`: the
+          # gazelle() wrapper invokes the binary as `update` and prepends
+          # `-bzlmod -repo_config <generated WORKSPACE>` so external deps
+          # keep their Bzlmod repo names (e.g. @org_modernc_sqlite//:sqlite)
+          # instead of falling back to legacy :go_default_library names.
+          # Running from the workspace root (the step's cwd) lets the
+          # binary find MODULE.bazel without BUILD_WORKSPACE_DIRECTORY.
+          /tmp/gazelle-cache/gazelle update -bzlmod -repo_config /tmp/gazelle-cache/WORKSPACE
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" mod tidy
           if ! git diff --exit-code; then
             echo "::error::BUILD files, MODULE.bazel, or MODULE.bazel.lock are stale; run 'bazelisk run //bazel:gazelle && bazelisk mod tidy' and commit the result."
