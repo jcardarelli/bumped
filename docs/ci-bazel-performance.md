@@ -437,7 +437,13 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   image must never ship a race-instrumented binary (race+pure also
   fails analysis outright, which is how this was caught locally); the
   image targets are `manual`-tagged so `bazel test //...` does not build
-  them, and CI builds the tarball explicitly. Locally (WSL) the first single-arch image
+  them, and CI builds the tarball explicitly. All of this wiring lives
+  in the `multi_arch_oci_image` macro in `bazel/oci.bzl` (the cmd
+  BUILD file is one macro call), and the CI smoke asserts the index
+  architectures structurally while running the single-arch
+  docker-format tarball: `docker load` of the OCI-layout index tarball
+  reported success on the runner but did not register a runnable tag
+  (no containerd snapshotter), which the first multi-arch CI run hit. Locally (WSL) the first single-arch image
   build took 26.6s elapsed for the new config; the multi-arch index was
   verified to contain arm64+amd64 manifests with an AArch64 ELF
   (machine 183) in the arm64 layer, layers contain only the executable
