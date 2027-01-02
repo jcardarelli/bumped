@@ -424,21 +424,29 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   beyond this one lint CLI. PR #94 closed unmerged; this entry is its
   surviving record.
 - **D11 (2027-01-02):** build the container image in Bazel with
-  `rules_oci 2.3.5` and smoke-test it in CI. `oci.pull` pins the same
-  base `.ko.yaml` publishes from (`cgr.dev/chainguard/static`,
-  `latest-tzdata` by digest, linux/amd64 only); a `tar.bzl` layer
-  carries the `go_binary` (entrypoint `/bumped_/bumped`, the rules_go
-  output layout); `oci_load`'s tarball output group is built with
-  `race=false` + `pure` command-line overrides — mirroring the toolchain
-  helper — because the generated rc applies race at build scope and the
-  image must never ship a race-instrumented binary. Locally (WSL) the
-  first image build took 26.6s elapsed for the new config, the layer
-  contains only the executable (0755, statically linked and stripped by
-  rules_go defaults), and the extracted binary serves `/ping`. Known
-  deltas vs `ko`: amd64-only (no `oci_image_index` yet), no trimpath
-  (no such rules_go config flag in 0.66), and the base/flags must track
-  `.ko.yaml` by hand. `ko` remains the publisher; adopting `oci_push`
-  is the follow-up only if publishing migration is wanted, at which
-  point the L4 masorange trigger (OCI publishing) also comes into scope.
+  `rules_oci 2.3.5`, smoke-test it in CI, and remove `ko` entirely.
+  `oci.pull` pins the former `.ko.yaml` base (`cgr.dev/chainguard/static`,
+  `latest-tzdata` by digest) for both linux/amd64 and linux/arm64; a
+  `tar.bzl` layer carries the `go_binary` (entrypoint `/bumped_/bumped`,
+  the rules_go output layout); the per-arch images are built through a
+  `--platforms` transition adapted from the upstream multi-architecture
+  example and aggregated by `oci_image_index`; `oci_load` needs
+  `format = "oci"` for an index (the docker format rejects index media
+  types). The tarball output group is built with `race=false` + `pure`
+  command-line overrides — mirroring the toolchain helper — because the
+  generated rc applies race at build scope and the image must never ship
+  a race-instrumented binary. Locally (WSL) the first single-arch image
+  build took 26.6s elapsed for the new config; the multi-arch index was
+  verified to contain arm64+amd64 manifests with an AArch64 ELF
+  (machine 183) in the arm64 layer, layers contain only the executable
+  (0755, statically linked and stripped by rules_go defaults), and the
+  extracted amd64 binary serves `/ping`. `ko` is gone (`.ko.yaml`
+  deleted): nothing published images from CI before (the release
+  workflow is semantic-release only and the helm chart references a
+  plain local `bumped` image), so no publish migration was needed;
+  `oci_push` becomes relevant only if a registry publish ever appears,
+  which is also when the L4 masorange trigger comes into scope. Known
+  delta vs the old `ko` build: no trimpath (no such rules_go config
+  flag in 0.66).
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).

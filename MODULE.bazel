@@ -25,7 +25,7 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
     name = "chainguard_static",
     # cgr.dev/chainguard/static:latest-tzdata index digest, resolved
-    # 2027-01-02 (same base image .ko.yaml uses). Bump deliberately.
+    # 2027-01-02 (the former .ko.yaml base). Bump deliberately.
     digest = "sha256:218b3cb8fca3cd3a092905bf31228eaa4f1f9e5c3034ebfb3939e2661b2fec44",
     image = "cgr.dev/chainguard/static",
     platforms = [
