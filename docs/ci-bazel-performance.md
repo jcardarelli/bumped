@@ -27,10 +27,11 @@ toolchain instead of two version-matched copies.
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
 - Step order: checkout → bazelisk install → BuildBuddy rc
-  generation (remote cache + BES config) → gofmt (`bazelisk run
-  //bazel/toolchain -- check-fmt "$GITHUB_WORKSPACE"` with the generated rc,
-  `--remote_download_all`, and `race=false`; the SDK's gofmt, located relative
-  to Bazel's output base — no host toolchain) → start background
+  generation (remote cache + BES config) → gofmt (the cached
+  `//bazel/toolchain` binary from `/tmp/toolchain-cache`, built once on
+  cache miss with the generated rc, `--remote_download_all`, and
+  `race=false`, then run directly — `check-fmt` formats in-process with
+  `go/format`, so the binary needs no GOROOT; see D7) → start background
   govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
   `go install` only on cache miss — D5/PR #77; installed and run with the
   same Bazel SDK via the non-race, remote-cache `//bazel/toolchain -- sdk-bin`
@@ -109,9 +110,6 @@ The smells that decided against it *at this scale*:
    base ref; `push: main` needs different (or always-on) semantics. Getting
    the push path wrong means main merges stale BUILDs behind a green check.
 
-<<<<<<< HEAD
-Revisit trigger: suite grows enough that the ~60s drift gate stings,
-=======
 **Update (2026-12): The cached gazelle binary approach (implemented in PR
 #83) eliminates the ~60s Skyframe analysis on cache hits by running a
 pre-built gazelle binary instead of `bazel run //bazel:gazelle`. The drift
@@ -121,7 +119,6 @@ module inputs, so it persists across PRs and branches and rebuilds when
 dependencies change.**
 
 Revisit trigger: suite grows enough that even the fast drift gate stings,
->>>>>>> 7429485 (perf: cache gazelle binary to eliminate Skyframe analysis in drift gate)
 AND filter maintenance gets automated (owned paths, query-derived triggers).
 
 ### L2 — parallel jobs within the one workflow: DEFERRED (growth lever)
@@ -320,6 +317,19 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   had no remaining upside. Evidence and revisit triggers: "Evaluated and
   rejected" above. *Executed:* this PR; watch the first main run after merge
   for green.
+- **D7 (2027-01-02):** make the formatting helper cheap to build, then cache
+  it. The `//bazel/toolchain` build spent 97 actions (79 of them compiling
+  the rules_go nogo analyzer bundle as a tool) on a stdlib-only helper;
+  tagging it `no-nogo` cuts the cold build to 13 actions (~19s → ~12s
+  locally). `check-fmt` now formats in-process with `go/format` instead of
+  shelling out to the SDK's gofmt, so the binary is self-contained and CI
+  caches it via `actions/cache` (keyed on the helper sources plus module
+  inputs), running it directly on a hit — no Bazel analysis or build at
+  all. `sdk-bin` still goes through Bazel (background, overlapped), and
+  now also benefits from `no-nogo`. The helper loses `go vet` coverage —
+  accepted: it is a single stdlib-only CI tool, not shipped code. *Executed:*
+  this PR; measure the formatting step on the PR run (cold cache) and on
+  the next PR after merge (warm cache).
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).

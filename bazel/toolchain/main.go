@@ -1,22 +1,23 @@
-// Command toolchain runs small CI hygiene helpers against the Go SDK that
-// Bazel itself downloads (the go_sdk.download pin in MODULE.bazel), so CI
-// never provisions a second host toolchain via actions/setup-go. Run it with
+// Command toolchain runs small CI hygiene helpers. Run it with
 // `bazel run`, which builds it with the registered rules_go toolchain:
 //
-//	bazel run //bazel/toolchain -- check-fmt <dir>   # gofmt -l; fails on hits
+//	bazel run //bazel/toolchain -- check-fmt <dir>   # gofmt -l equivalent; fails on hits
 //	bazel run //bazel/toolchain -- sdk-bin            # print <GOROOT>/bin for shell consumers
 //
-// check-fmt replaces the former host-gofmt CI step. sdk-bin feeds the
-// govulncheck step: govulncheck shells out to `go` for module scanning, and
-// that `go` must be the same SDK Bazel builds with, not a runner-preinstalled
-// one that can drift from the MODULE.bazel pin.
+// check-fmt replaces the former host-gofmt CI step. It formats in-process
+// with go/format, so it needs no GOROOT and CI can cache the built binary
+// and run it directly. sdk-bin feeds the govulncheck step: govulncheck
+// shells out to `go` for module scanning, and that `go` must be the same
+// SDK Bazel downloads (the go_sdk.download pin in MODULE.bazel), not a
+// runner-preinstalled one that can drift from the pin.
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -124,10 +125,12 @@ func sdkBin() error {
 	return nil
 }
 
-// checkFmt lists Go files needing gofmt formatting (gofmt -l exits 0 even
-// when it reports files, so hits are signaled by non-empty output, not exit
-// code). Directories are explicit arguments — under `bazel run` the working
-// copy is Bazel's execroot, which mirrors only the parts of the checkout this
+// checkFmt lists Go files needing gofmt formatting. It formats each file
+// in-process with go/format — the same printer gofmt uses — instead of
+// shelling out to the SDK's gofmt binary, so the helper needs no GOROOT and
+// can be cached as a standalone executable (see CI's toolchain cache).
+// Directories are explicit arguments — under `bazel run` the working copy
+// is Bazel's execroot, which mirrors only the parts of the checkout this
 // invocation's action graph needs, so scanning it would silently check a
 // fraction of the repo. CI passes $GITHUB_WORKSPACE (the pristine checkout).
 // Symlinked entries are skipped rather than followed: generated/external
@@ -137,32 +140,28 @@ func checkFmt(dirs []string) error {
 		return fmt.Errorf("check-fmt needs at least one directory")
 	}
 
-	root, err := sdkRoot()
-	if err != nil {
-		return err
-	}
-	gofmt := filepath.Join(root, "bin", "gofmt")
-
-	unformatted := ""
+	var unformatted []string
 	for _, dir := range dirs {
 		files, err := goFilesUnder(dir)
 		if err != nil {
 			return err
 		}
-		if len(files) == 0 {
-			continue
+		for _, file := range files {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			formatted, err := format.Source(raw)
+			if err != nil {
+				return fmt.Errorf("formatting %s: %w", file, err)
+			}
+			if !bytes.Equal(formatted, raw) {
+				unformatted = append(unformatted, file)
+			}
 		}
-		cmd := exec.Command(gofmt, append([]string{"-l"}, files...)...)
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return fmt.Errorf("running %s on %s: %w\n%s", gofmt, dir, err, stderr.String())
-		}
-		unformatted += string(out)
 	}
-	if unformatted != "" {
-		return fmt.Errorf("the following files need gofmt:\n%s", unformatted)
+	if len(unformatted) > 0 {
+		return fmt.Errorf("the following files need gofmt:\n%s", strings.Join(unformatted, "\n"))
 	}
 	return nil
 }
