@@ -27,7 +27,12 @@ toolchain instead of two version-matched copies.
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
 - Step order: checkout → bazelisk install → BuildBuddy rc
-  generation (remote cache + BES config) → gofmt (the cached
+  generation (remote cache + BES config, plus `build --repository_cache`
+  pointing at `${RUNNER_TEMP}/bazel-repository-cache`, emitted before the
+  BuildBuddy secret checks so keyless fork PRs still get it) →
+  repository-cache restore (`actions/cache` keyed on `MODULE.bazel`,
+  `MODULE.bazel.lock`, `go.mod`, `go.sum`, `.bazelversion`; exact key
+  only, no restore-keys — see D8) → gofmt (the cached
   `//bazel/toolchain` binary from `/tmp/toolchain-cache`, built once on
   cache miss with the generated rc, `--remote_download_all`, and
   `race=false`, then run directly — `check-fmt` formats in-process with
@@ -336,6 +341,27 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   recent main runs); measure the warm-cache formatting step on the first PR
   after merge — the merge-to-main run itself is expected to miss, since
   PR-branch caches are not visible to the default branch.
+- **D8 (2027-01-02):** cache Bazel's downloaded external archives with
+  `--repository_cache` in the generated rc (a fixed path under
+  `${RUNNER_TEMP}`, emitted before the BuildBuddy secret checks so fork
+  PRs without a key still get it), restored via `actions/cache@v6` keyed
+  exactly on `MODULE.bazel`, `MODULE.bazel.lock`, `go.mod`, `go.sum`, and
+  `.bazelversion` — every input that pins a fetch, so a dependency bump
+  invalidates rather than serving stale repositories; no `restore-keys`
+  fallbacks, by the same reasoning. Verified locally in WSL that the
+  `build`-scoped rc line is accepted by `build`, `run`, `cquery`,
+  `mod tidy`, and `info` alike, and that building only
+  `//bazel/toolchain:toolchain` populates ~543M of archives (Go SDK,
+  rules archives, and go module downloads) — so cache save/restore time
+  is the main risk to a net win and is unmeasured until warm runs exist.
+  Known caveat: `go_deps` module fetching is driven by the `go` tool
+  rather than plain `http_archive` fetching and may bypass the
+  repository cache wholly or partly, so the expected win is the SDK and
+  rules archives unless warm-run logs show otherwise; Skyframe analysis
+  (~40–70s per invocation on a fresh runner) is not a fetch and may
+  dominate regardless. *Executed:* this PR; the PR run itself is cold
+  (readonly BuildBuddy key on PRs, per-branch `actions/cache` scope),
+  so the warm-cache effect is measured on the next PR after merge.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
