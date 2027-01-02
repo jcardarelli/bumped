@@ -102,13 +102,16 @@ jobs:
       # hit the formatting step is a plain binary run — no Bazel analysis
       # or build at all. The key covers everything that can change the
       # binary: its source, its BUILD file, and the module inputs that pin
-      # the SDK and rules_go.
+      # the SDK and rules_go. go.mod/go.sum are deliberately excluded: the
+      # helper is stdlib-only, so dependency bumps cannot change the binary
+      # (the SDK version is pinned in MODULE.bazel, which is hashed), and
+      # including them would only add spurious cache misses.
       - name: Cache formatting toolchain binary
         uses: actions/cache@v6
         id: cache-toolchain
         with:
           path: /tmp/toolchain-cache
-          key: toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bazel/toolchain/main.go', 'bazel/toolchain/BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.mod', 'go.sum', '.bazelversion') }}
+          key: toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bazel/toolchain/main.go', 'bazel/toolchain/BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}
 
       - name: Build formatting toolchain binary if not cached
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
