@@ -44,7 +44,9 @@ pin) when that helper resolution measured 31-34s warm.
   version + OS/arch, `go install` only on cache miss — D5/PR #77;
   installed and run with the setup-go toolchain on PATH and
   `GOTOOLCHAIN=local`, no Bazel invocation of its own; the live
-  vulnerability DB query overlaps the Bazel steps) → **drift gate (runs the cached,
+  vulnerability DB query overlaps the Bazel steps) → **drift gate (begins with a warm-up build of
+  `//bazel/toolchain:toolchain` that loads the package graph for the
+  test step — see D15 — then runs the cached,
   standalone `@gazelle//cmd/gazelle` executable from `/tmp/gazelle-cache`,
   invoked as `update -bzlmod -repo_config <cached WORKSPACE>`, plus
   `bazelisk mod tidy` + `git diff --exit-code`; on cache miss, builds the
@@ -507,5 +509,28 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   the PR run above is the cold-cache measurement, and the warm-main
   saving (~0-10s expected) should be confirmed on the first main run
   after merge and this entry corrected if it lands outside that range.
+  *Correction from the first main run (`53253555701`, segment vs the
+  #98 main run `53251189498`):* the prediction missed — setup-go 2s +
+  drift 22s + test 48s = 72s vs Resolve 34s + drift 2s + test 14s =
+  50s, i.e. ~22s *slower*, not ~0-10s faster. Root cause: `bazel mod
+  tidy` loads the module graph but does not configure targets, so it
+  does not warm the Skyframe package/target loading the test step
+  needs; that loading was previously paid once by Resolve's
+  `race=false` build and shared. D14's setup-go change itself (native
+  govulncheck toolchain, no `sdk-bin`) is unaffected — only the
+  assumption that the drift step would absorb the first-invocation
+  cost was wrong. See D15 for the fix.
+- **D15 (2027-01-02):** restore the warmed server deliberately, inside
+  the drift gate: the drift step now begins with `bazelisk build
+  --@rules_go//go/config:race=false //bazel/toolchain:toolchain`, the
+  same tiny target and configuration the deleted Resolve step built,
+  minus the `run` and the `--remote_download_all` (the binary is
+  discarded; only the package-loading side effect matters). This is
+  the D9 pattern (first invocation serialised in the foreground)
+  applied where the warming is actually consumed, and it keeps
+  govulncheck fully native — no `sdk-bin` resurrection. Expected
+  segment back to the pre-D14 shape (~50s warm-main: warm-up ~30s +
+  drift ~3s + test ~15s); validate on the PR run, then the first main
+  run, and correct this entry if the segment lands outside ~45-60s.
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).
