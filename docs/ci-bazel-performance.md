@@ -9,11 +9,11 @@ since been applied — D5, the cached govulncheck toolchain (PR #77); D7,
 the cached no-nogo formatting binary (PR #90, superseded by D12); D8, the Bazel repository
 cache (PR #91); and D9, the serialised first invocation (PR #92) — while
 L1/L2/L4 below remain deferred on their stated triggers. A later change
-(branch `chore/ci-bazel-go`) also dropped
-`actions/setup-go`: the govulncheck hygiene step now runs on the Go
-SDK Bazel itself downloads (the `go_sdk` pin in MODULE.bazel) through a small
-helper (`//bazel/toolchain`), so a CI run provisions exactly one Go
-toolchain instead of two version-matched copies.
+(branch `chore/ci-bazel-go`) dropped `actions/setup-go` so the govulncheck
+hygiene step ran on the Go SDK Bazel itself downloads through a small
+helper (`//bazel/toolchain -- sdk-bin`), provisioning exactly one Go
+toolchain; D14 reintroduced setup-go (version parsed from the `go_sdk`
+pin) when that helper resolution measured 31-34s warm.
 
 > **Update (2026-12-30, `chore/drop-react-spa`):** the React SPA and its
 > rules_js/pnpm Bazel toolchain were removed; server-side rendering (htmx
@@ -28,7 +28,9 @@ toolchain instead of two version-matched copies.
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
-- Step order: checkout → bazelisk install → pnpm/Node setup + background
+- Step order: checkout → bazelisk install → setup-go (Go version parsed
+  from the `go_sdk` pin in MODULE.bazel; see D14) → pnpm/Node setup +
+  background
   Spectral lint start (collected at the end, mirroring govulncheck; the
   setup actions are serial, only the lint shell is backgrounded) →
   BuildBuddy rc
@@ -37,12 +39,10 @@ toolchain instead of two version-matched copies.
   BuildBuddy secret checks so keyless fork PRs still get it) →
   repository-cache restore (`actions/cache` keyed on `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.mod`, `go.sum`, `.bazelversion`; exact key
-  only, no restore-keys — see D8) → resolve the Go SDK
-  bin in the foreground (`//bazel/toolchain -- sdk-bin`, serialised so no
-  two Bazel invocations contend for the server lock — see D9) → start
+  only, no restore-keys — see D8) → start
   background govulncheck (`actions/cache` binary keyed on the pinned
   version + OS/arch, `go install` only on cache miss — D5/PR #77;
-  installed and run with the SDK bin resolved above prepended to PATH and
+  installed and run with the setup-go toolchain on PATH and
   `GOTOOLCHAIN=local`, no Bazel invocation of its own; the live
   vulnerability DB query overlaps the Bazel steps) → **drift gate (runs the cached,
   standalone `@gazelle//cmd/gazelle` executable from `/tmp/gazelle-cache`,
@@ -475,5 +475,37 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   main run after merge.
 - **D13 (2027-01-02):** route the single-arch amd64 tarball through the same transition as the index, closing the D11 gap where `image_load_amd64` hung directly off `:image` and inherited the caller's command-line config (so correctness depended on CI passing `--race=false --pure` on the Build OCI step), and compiled a second, host-configured amd64 `:bumped` distinct from the index's amd64 branch (`cquery` showed 3 configured `:bumped` targets across both tarballs). `_multi_arch` is now instantiated a second time with `platforms = [":linux_amd64"]` as `:image_amd64`, and `oci_load` points at it; the union drops to 2 configured targets and the shipped config is enforced by the transition on both legs regardless of caller flags (verified by building both tarballs under a `--race` command line and inspecting the extracted binary: `CGO_ENABLED=0`, no `-race`, vs. `-race=true`/`CGO_ENABLED=1` for a host race build). The test and image steps deliberately remain separate Bazel invocations: merging them was evaluated and deferred — it would save only one cold analysis (~1.6s in run 53249835034) while forcing `--remote_download_all` onto the test invocation and building both arches even when tests fail; revisit if analysis cost grows. CI drops the CLI overrides and keeps `--remote_download_all`.
   *Executed:* this change; validate on the PR run and watch the first main run after merge.
+- **D14 (2027-01-02):** provision govulncheck's Go via `actions/setup-go`
+  at the `go_sdk` version parsed from MODULE.bazel, and delete the
+  Resolve Go SDK bin step plus the helper's `sdk-bin` subcommand. This
+  reverses `chore/ci-bazel-go`'s one-toolchain decision: that change's
+  drift objection is now closed mechanically (version parsed from the
+  single pin, `GOTOOLCHAIN=local` retained so a `go.mod` move ahead of
+  the pin fails loudly), and the measured cost of the Bazel-mediated
+  resolution had grown to 31s warm (run `53246004733`), 34s on the #97
+  merge-to-main run (`53249835034`), and 50-85s cold historically — for
+  an invocation whose entire output was a directory path. The step was
+  the job's first Bazel invocation on the formatting-cache-hit path, so
+  it paid cold server startup and a `race=false`-configured analysis
+  that the drift/test steps then largely re-paid in their own configs
+  (the test step's analysis was ~5s warm-server vs ~20s cold; cf. D13's
+  ~1.6s merged-analysis estimate on the same run, where Resolve had
+  already warmed the server). The PR run (`53252917121`) then measured
+  the transfer directly: setup-go took ~1s (runner tool-cache hit),
+  the drift gate absorbed the first-invocation cost (19s vs 3s when
+  Resolve warmed the server), and the test step lost the warmed-server
+  benefit (44s elapsed, 3.7s critical path, vs 20s on the comparable
+  #97 PR run) — the cold-cache segment total is unchanged (63s → 64s),
+  so the expected warm-main saving is revised to ~0-10s, not the
+  step's full duration and not the ~10-20s initially estimated. Costs
+  accepted: a second SDK copy is downloaded per run (setup-go's, in
+  addition to Bazel's via the repository cache), and setup-go's module
+  cache is disabled (`cache: false`) since no native step uses the
+  workspace module cache. The background govulncheck shell no longer
+  invokes Bazel at all, so D9's server-lock contention class is gone
+  structurally rather than by serialisation. *Executed:* this change;
+  the PR run above is the cold-cache measurement, and the warm-main
+  saving (~0-10s expected) should be confirmed on the first main run
+  after merge and this entry corrected if it lands outside that range.
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).
