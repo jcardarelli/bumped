@@ -1,4 +1,6 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@tar.bzl", "mutate", "tar")
 
 go_library(
     name = "bumped_lib",
@@ -16,4 +18,34 @@ go_binary(
     name = "bumped",
     embed = [":bumped_lib"],
     visibility = ["//visibility:public"],
+)
+
+# Container image for the binary above (see D11 in
+# docs/ci-bazel-performance.md). CI builds :image_tarball with
+# race=false + pure so the image never contains a race-instrumented or
+# cgo-linked binary; ko remains the publisher for now.
+tar(
+    name = "app_layer",
+    srcs = [":bumped"],
+    include_runfiles = False,
+    mutate = mutate(strip_prefix = package_name()),
+)
+
+oci_image(
+    name = "image",
+    base = "@chainguard_static",
+    entrypoint = ["/bumped_/bumped"],
+    tars = [":app_layer"],
+)
+
+oci_load(
+    name = "image_load",
+    image = ":image",
+    repo_tags = ["bumped:latest"],
+)
+
+filegroup(
+    name = "image_tarball",
+    srcs = [":image_load"],
+    output_group = "tarball",
 )

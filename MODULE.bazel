@@ -13,6 +13,28 @@ bazel_dep(name = "rules_go", version = "0.66.0")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
 
+# Hermetic OCI container image for the API binary (see D11 in
+# docs/ci-bazel-performance.md). rules_oci pulls the same chainguard
+# static base .ko.yaml publishes from, pinned by digest; tar.bzl layers
+# the binary and aspect_bazel_lib copies it to its in-image name.
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "tar.bzl", version = "0.7.0")
+
+oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+oci.pull(
+    name = "chainguard_static",
+    # cgr.dev/chainguard/static:latest-tzdata index digest, resolved
+    # 2027-01-02 (same base image .ko.yaml uses). Bump deliberately.
+    digest = "sha256:218b3cb8fca3cd3a092905bf31228eaa4f1f9e5c3034ebfb3939e2661b2fec44",
+    image = "cgr.dev/chainguard/static",
+    platforms = ["linux/amd64"],
+)
+use_repo(
+    oci,
+    "chainguard_static",
+    "chainguard_static_linux_amd64",
+)
+
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.27.5")
 
