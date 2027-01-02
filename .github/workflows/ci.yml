@@ -101,10 +101,15 @@ jobs:
           # Runs the SDK's gofmt (the same one Bazel compiles with) over the
           # entire checkout. The underlying walk skips .git, node_modules, and
           # Bazel output symlinks, so this is fast even with a large workspace.
-          # Deliberately without buildbuddy.bazelrc: the hygiene gates don't
-          # consume the remote cache, and the rc's build-scope race flag would
-          # needlessly compile this wrapper with CGO.
-          bazelisk run //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
+          # Use the remote cache for the toolchain build too. Override the
+          # build-scope race flag for this small local helper: command-line
+          # flags take precedence over the generated rc, and rules_go defines
+          # race as a bool_flag. --remote_download_all is required because the
+          # rc sets --remote_download_minimal, which can leave a cache-hit
+          # executable unmaterialized for `bazel run`.
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+            run --remote_download_all --@rules_go//go/config:race=false \
+            //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
 
       - name: Cache govulncheck binary
         uses: actions/cache@v6
@@ -121,7 +126,9 @@ jobs:
             # dir) instead of a runner-preinstalled toolchain that could drift
             # from the MODULE.bazel pin. GOTOOLCHAIN=local keeps that promise:
             # fail loudly rather than silently downloading another toolchain.
-            sdk_bin=$(bazelisk run //bazel/toolchain -- sdk-bin) || status=$?
+            sdk_bin=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+              run --remote_download_all --@rules_go//go/config:race=false \
+              //bazel/toolchain -- sdk-bin) || status=$?
             if [[ "${status}" -eq 0 ]]; then
               export PATH="${sdk_bin}:${PATH}"
               export GOTOOLCHAIN=local
