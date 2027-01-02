@@ -45,6 +45,22 @@ func writeRestaurantsTable(w io.Writer, restaurants []store.Restaurant) error {
 	return tw.Flush()
 }
 
+// writeGapsTable renders the gaps ranking used by `gaps`: one row per
+// restaurant with its item count and last-collected time for the kind
+// ("-" when nothing of that kind has been collected yet).
+func writeGapsTable(w io.Writer, gaps []store.RestaurantGap) error {
+	tw := tabwriter.NewWriter(w, 0, 4, 3, ' ', 0)
+	fmt.Fprintln(tw, "ID\tNAME\tCOUNT\tLAST_COLLECTED")
+	for _, g := range gaps {
+		lastCollected := g.LastCollectedAt
+		if lastCollected == "" {
+			lastCollected = "-"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%d\t%s\n", g.RestaurantID, g.Name, g.Count, lastCollected)
+	}
+	return tw.Flush()
+}
+
 // writeRestaurantDetails renders the full key/value view used by `show`,
 // `create`, and `update`.
 func writeRestaurantDetails(w io.Writer, r store.Restaurant) error {

@@ -6,6 +6,7 @@ go_library(
         "args.go",
         "create.go",
         "delete.go",
+        "gaps.go",
         "ingest.go",
         "list.go",
         "main.go",
@@ -32,6 +33,7 @@ go_test(
     name = "bumped-cli_test",
     srcs = [
         "cli_test.go",
+        "gaps_test.go",
         "ingest_test.go",
     ],
     embed = [":bumped-cli_lib"],
