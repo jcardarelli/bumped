@@ -361,16 +361,36 @@ jobs:
       - name: Build OCI image
         run: |
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
-            build //apps/api/cmd/bumped:image_tarball --remote_download_all \
+            build //apps/api/cmd/bumped:image_tarball //apps/api/cmd/bumped:image_tarball_amd64 \
+            --remote_download_all \
             --@rules_go//go/config:race=false --@rules_go//go/config:pure
 
+      # `docker load` of the multi-arch OCI-layout tarball does not
+      # reliably register the tag on daemons without the containerd
+      # snapshotter (observed on the first multi-arch CI run: load
+      # reported success, `docker run` then tried to pull from Docker
+      # Hub), so the index tarball is asserted structurally here and the
+      # runnable smoke uses the single-arch docker-format tarball.
       - name: Smoke test OCI image
         run: |
-          tarball=$(find bazel-bin/apps/api/cmd/bumped -name tarball.tar | head -1)
-          if [[ -z "${tarball}" ]]; then
-            echo "::error::OCI tarball not found under bazel-bin/apps/api/cmd/bumped"
+          tarball_index=$(find bazel-bin/apps/api/cmd/bumped/image_load -name tarball.tar | head -1)
+          tarball=$(find bazel-bin/apps/api/cmd/bumped/image_load_amd64 -name tarball.tar | head -1)
+          if [[ -z "${tarball_index}" || -z "${tarball}" ]]; then
+            echo "::error::OCI tarballs not found under bazel-bin/apps/api/cmd/bumped"
             exit 1
           fi
+          index_dir=$(mktemp -d)
+          tar -xf "${tarball_index}" -C "${index_dir}"
+          python3 -c '
+          import json, sys
+          root = sys.argv[1]
+          outer = json.load(open(root + "/index.json"))
+          inner_path = root + "/blobs/sha256/" + outer["manifests"][0]["digest"].split(":")[1]
+          inner = json.load(open(inner_path))
+          archs = sorted(m["platform"]["architecture"] for m in inner["manifests"])
+          assert archs == ["amd64", "arm64"], archs
+          print("index architectures:", archs)
+          ' "${index_dir}"
           docker load --input "${tarball}"
           docker run --detach --name bumped-smoke --rm \
             --env DB=/tmp/bumped.db --publish 8083:8083 bumped:latest
