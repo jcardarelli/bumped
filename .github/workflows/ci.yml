@@ -36,6 +36,37 @@ jobs:
           chmod +x "${RUNNER_TEMP}/bazelisk"
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
+      # Contract lint used to run inside Bazel off the (now removed) frontend
+      # node_modules; the root manifest has always carried the same Spectral
+      # pin, so lint natively instead of rebuilding a node toolchain for it.
+      # The setup actions run up front and the lint itself is backgrounded
+      # (collected by the "Check OpenAPI lint results" step at the end), so
+      # the pnpm install + Spectral run overlap the Bazel steps instead of
+      # forming a serial tail after them. The setup actions themselves are
+      # composite actions and cannot be backgrounded; only the lint shell
+      # can, mirroring the govulncheck pattern below.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Start OpenAPI lint
+        run: |
+          (
+            status=0
+            pnpm install --frozen-lockfile --ignore-scripts || status=$?
+            if [[ "${status}" -eq 0 ]]; then
+              pnpm exec spectral lint openapi.yaml --ruleset .spectral.yaml --fail-severity warn || status=$?
+            fi
+            echo "${status}" > "${RUNNER_TEMP}/spectral.exit"
+          ) > "${RUNNER_TEMP}/spectral.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/spectral.pid"
+
       - name: Create buildbuddy.bazelrc
         run: |
           : > "${RUNNER_TEMP}/buildbuddy.bazelrc"
@@ -332,20 +363,28 @@ jobs:
             exit "${status}"
           fi
 
-      # Contract lint used to run inside Bazel off the (now removed) frontend
-      # node_modules; the root manifest has always carried the same Spectral
-      # pin, so lint natively instead of rebuilding a node toolchain for it.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Lint OpenAPI contract (Spectral)
+      # Collect the background OpenAPI lint started near the top of the job
+      # (see "Start OpenAPI lint"). Mirrors the govulncheck collect step
+      # above, including running even when earlier steps fail.
+      - name: Check OpenAPI lint results
+        if: ${{ !cancelled() }}
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm exec spectral lint openapi.yaml --ruleset .spectral.yaml --fail-severity warn
+          log_file="${RUNNER_TEMP}/spectral.log"
+          exit_file="${RUNNER_TEMP}/spectral.exit"
+          for _ in $(seq 1 120); do
+            if [[ -f "${exit_file}" ]]; then break; fi
+            sleep 2
+          done
+          cat "${log_file}" 2>/dev/null || true
+          if [[ ! -f "${exit_file}" ]]; then
+            if [[ -f "${RUNNER_TEMP}/spectral.pid" ]]; then
+              kill "$(cat "${RUNNER_TEMP}/spectral.pid")" 2>/dev/null || true
+            fi
+            echo "::error::OpenAPI lint did not finish in time"
+            exit 1
+          fi
+          status=$(cat "${exit_file}")
+          if [[ "${status}" != "0" ]]; then
+            echo "::error::OpenAPI lint failed with exit code ${status}"
+            exit "${status}"
+          fi
