@@ -37,3 +37,10 @@ go_test(
     embed = [":bumped-cli_lib"],
     deps = ["//libs/store"],
 )
+
+# Consumed by //:go_sources (the check-fmt test in //bazel/toolchain).
+filegroup(
+    name = "go_srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//:__pkg__"],
+)

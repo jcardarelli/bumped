@@ -4,9 +4,11 @@
 //	bazel run //bazel/toolchain -- check-fmt <dir>   # gofmt -l equivalent; fails on hits
 //	bazel run //bazel/toolchain -- sdk-bin            # print <GOROOT>/bin for shell consumers
 //
-// check-fmt replaces the former host-gofmt CI step. It formats in-process
-// with go/format, so it needs no GOROOT and CI can cache the built binary
-// and run it directly. sdk-bin feeds the govulncheck step: govulncheck
+// check-fmt replaced the former host-gofmt CI step. It formats in-process
+// with go/format, so it needs no GOROOT. In CI it runs as
+// //bazel/toolchain:toolchain_test inside `bazel test //...` over the
+// //:go_sources data files (check_fmt_test.go), not as a standalone
+// binary step. sdk-bin feeds the govulncheck step: govulncheck
 // shells out to `go` for module scanning, and that `go` must be the same
 // SDK Bazel downloads (the go_sdk.download pin in MODULE.bazel), not a
 // runner-preinstalled one that can drift from the pin.
@@ -127,14 +129,15 @@ func sdkBin() error {
 
 // checkFmt lists Go files needing gofmt formatting. It formats each file
 // in-process with go/format — the same printer gofmt uses — instead of
-// shelling out to the SDK's gofmt binary, so the helper needs no GOROOT and
-// can be cached as a standalone executable (see CI's toolchain cache).
+// shelling out to the SDK's gofmt binary, so the helper needs no GOROOT.
 // Directories are explicit arguments — under `bazel run` the working copy
 // is Bazel's execroot, which mirrors only the parts of the checkout this
 // invocation's action graph needs, so scanning it would silently check a
-// fraction of the repo. CI passes $GITHUB_WORKSPACE (the pristine checkout).
-// Symlinked entries are skipped rather than followed: generated/external
-// trees hung into a scanned directory must never be format-checked.
+// fraction of the repo. CI instead runs this via the toolchain_test
+// target over the declared //:go_sources data files, which materialize
+// exactly the intended set. Symlinked directories are not descended:
+// generated/external trees hung into a scanned directory must never be
+// format-checked (symlinked files are fine — see goFilesUnder).
 func checkFmt(dirs []string) error {
 	if len(dirs) == 0 {
 		return fmt.Errorf("check-fmt needs at least one directory")
@@ -176,10 +179,14 @@ var skipDir = map[string]bool{
 	".git":         true,
 }
 
-// goFilesUnder returns every non-symlink .go file beneath root. It skips
-// well-known noise directories (node_modules, .git) and does not descend
-// into symlinked directories, so generated/external trees stay out of the
-// result whatever the caller points at.
+// goFilesUnder returns every .go file beneath root. It skips well-known
+// noise directories (node_modules, .git) and does not descend into
+// symlinked directories, so generated/external trees stay out of the
+// result whatever the caller points at. Symlinked .go *files* are
+// included (when they resolve to a regular file): under `bazel test`
+// the runfiles tree materializes every data file as a symlink, and
+// skipping those would make the formatting test pass vacuously over
+// zero files instead of checking the declared inputs.
 func goFilesUnder(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -187,6 +194,9 @@ func goFilesUnder(root string) ([]string, error) {
 			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
+			if strings.HasSuffix(path, ".go") && isFile(path) {
+				files = append(files, path)
+			}
 			return nil
 		}
 		if d.IsDir() {

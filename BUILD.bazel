@@ -1,9 +1,33 @@
-# The workspace-root package exists only to export the repo-root OpenAPI
-# contract for cross-package use (via //bazel:openapi_yaml, which feeds test
-# runfiles). Spectral linting runs natively in CI over the root package.json
-# pin, so .spectral.yaml needs no Bazel export. Everything else Bazel-related
-# lives under bazel/, or is one of the files Bazel mandates at the workspace
-# root (.bazelrc, .bazelversion, .bazelignore, MODULE.bazel + lock).
+# The workspace-root package exists only to export repo-root artifacts for
+# cross-package use: the OpenAPI contract (via //bazel:openapi_yaml, which
+# feeds test runfiles) and every Go source file (//:go_sources, which feeds
+# the check-fmt test in //bazel/toolchain). Spectral linting runs natively
+# in CI over the root package.json pin, so .spectral.yaml needs no Bazel
+# export. Everything else Bazel-related lives under bazel/, or is one of
+# the files Bazel mandates at the workspace root (.bazelrc, .bazelversion,
+# .bazelignore, MODULE.bazel + lock).
 exports_files([
     "openapi.yaml",
 ])
+
+# Every .go file in the repo, for the formatting test in //bazel/toolchain.
+# A root glob cannot cross subpackage boundaries, so each Go package
+# exports a `go_srcs` filegroup (globbed within the package, so new files
+# are picked up automatically) and this filegroup aggregates them. A new
+# Go package must add its `go_srcs` here or its files escape the
+# formatting check. services/ holds non-Go code under its own manifests
+# and contributes none.
+filegroup(
+    name = "go_sources",
+    srcs = [
+        "//apps/api/cmd/bumped:go_srcs",
+        "//apps/api/internal/server:go_srcs",
+        "//apps/cli/cmd/bumped-cli:go_srcs",
+        "//bazel/toolchain:go_srcs",
+        "//libs/embed:go_srcs",
+        "//libs/media:go_srcs",
+        "//libs/migrations:go_srcs",
+        "//libs/store:go_srcs",
+    ],
+    visibility = ["//bazel/toolchain:__pkg__"],
+)

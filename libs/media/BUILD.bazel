@@ -6,3 +6,10 @@ go_library(
     importpath = "github.com/jcardarelli/bumped/libs/media",
     visibility = ["//visibility:public"],
 )
+
+# Consumed by //:go_sources (the check-fmt test in //bazel/toolchain).
+filegroup(
+    name = "go_srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//:__pkg__"],
+)
