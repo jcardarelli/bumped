@@ -687,7 +687,10 @@ paths:
         restaurant, so an orchestrating agent can decide what the
         restaurant still needs before scraping — and delta-aware
         collectors can fetch only what is missing. A kind with no items
-        reports count 0 and an empty `last_collected_at`.
+        reports count 0 and an empty `last_collected_at`. For metadata,
+        re-upserting an existing key counts as collecting again
+        (`last_collected_at` tracks the latest upsert), so refreshed
+        restaurants rotate down the gaps ranking.
       operationId: getRestaurantCoverage
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -1028,7 +1031,7 @@ components:
           minimum: 0
         last_collected_at:
           type: string
-          description: UTC timestamp assigned by the database to the newest item; empty when count is 0.
+          description: UTC timestamp assigned by the database to the newest item (for metadata, the most recent upsert); empty when count is 0.
           example: "2026-01-15 12:00:00"
 
     RestaurantCoverage:
@@ -1063,7 +1066,7 @@ components:
           description: Items of the requested kind the restaurant has.
         last_collected_at:
           type: string
-          description: UTC timestamp assigned by the database to the newest item; empty when count is 0.
+          description: UTC timestamp assigned by the database to the newest item (for metadata, the most recent upsert); empty when count is 0.
           example: "2026-01-15 12:00:00"
 
     RestaurantPhotoCreate:
@@ -1164,8 +1167,8 @@ components:
 
     RestaurantMetadata:
       type: object
-      description: One free-form key/value pair collected for a restaurant. Keys are unique per restaurant.
-      required: [id, restaurant_id, key, value, created_at]
+      description: One free-form key/value pair collected for a restaurant. Keys are unique per restaurant. Upserting an existing key replaces its value and advances `updated_at`; `created_at` keeps the first-insert time.
+      required: [id, restaurant_id, key, value, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1181,7 +1184,11 @@ components:
           example: street only after 6pm
         created_at:
           type: string
-          description: UTC timestamp assigned by the database.
+          description: UTC timestamp assigned by the database when the key was first set.
+          example: "2026-01-15 12:00:00"
+        updated_at:
+          type: string
+          description: UTC timestamp assigned by the database when the key was last upserted.
           example: "2026-01-15 12:00:00"
 
     RestaurantMetadataUpsert:

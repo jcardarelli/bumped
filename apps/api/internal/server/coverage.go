@@ -18,17 +18,14 @@ func (h *restaurantHandler) getRestaurantCoverage(w http.ResponseWriter, r *http
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := h.store.Get(id); errors.Is(err, store.ErrNotFound) {
+	// Coverage anchors on the restaurants row, so an unknown ID comes
+	// back as ErrNotFound from the same query — no separate existence
+	// check (and full-row load) first.
+	coverage, err := h.store.Coverage(id)
+	if errors.Is(err, store.ErrNotFound) {
 		writeJSONError(w, http.StatusNotFound, "Restaurant not found")
 		return
 	} else if err != nil {
-		log.Println("Error checking restaurant:", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
-
-	coverage, err := h.store.Coverage(id)
-	if err != nil {
 		log.Println("Error reading coverage:", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal Server Error")
 		return

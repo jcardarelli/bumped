@@ -43,15 +43,66 @@ func TestCoverageCountsPerKind(t *testing.T) {
 	_, err = s.UpsertMetadata(created.ID, "collected_at", "2027-01-02")
 	require.NoError(t, err)
 
+	// Backdate the older photo so MAX(created_at) is distinguishable from
+	// MIN (or an arbitrary row): created_at otherwise has one-second
+	// resolution and both photos would share a timestamp.
+	_, err = s.db.Exec("UPDATE restaurant_photos SET created_at = ? WHERE id = ?", "2020-01-01 00:00:00", photo1.ID)
+	require.NoError(t, err)
+
 	coverage, err := s.Coverage(created.ID)
 	require.NoError(t, err)
-	// created_at has one-second resolution, so both photos share a
-	// timestamp; the last-collected time is simply the newer row's.
-	assert.Equal(t, KindCoverage{Count: 2, LastCollectedAt: photo2.CreatedAt}, coverage.Photos)
-	assert.GreaterOrEqual(t, photo2.CreatedAt, photo1.CreatedAt)
+	assert.Equal(t, KindCoverage{Count: 2, LastCollectedAt: photo2.CreatedAt}, coverage.Photos,
+		"last-collected is the newest photo's timestamp, not the backdated oldest")
 	assert.Equal(t, KindCoverage{Count: 1, LastCollectedAt: review.CreatedAt}, coverage.Reviews)
 	assert.Equal(t, 2, coverage.Metadata.Count)
 	assert.NotEmpty(t, coverage.Metadata.LastCollectedAt)
+}
+
+func TestCoverageUnknownRestaurant(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.Coverage(999999)
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+// TestMetadataUpsertAdvancesLastCollected pins the metadata half of
+// coverage/gaps: refreshing an existing key must count as collecting
+// again (last-collected tracks updated_at), otherwise a restaurant whose
+// metadata is regularly re-upserted would sit at the head of the metadata
+// gaps ranking forever.
+func TestMetadataUpsertAdvancesLastCollected(t *testing.T) {
+	s := newTestStore(t)
+	refreshed := createNamedRestaurant(t, s, "Refreshed")
+	other := createNamedRestaurant(t, s, "Other")
+
+	original, err := s.UpsertMetadata(refreshed.ID, "collected_by", "agent-a")
+	require.NoError(t, err)
+	otherMeta, err := s.UpsertMetadata(other.ID, "collected_by", "agent-b")
+	require.NoError(t, err)
+	// Backdate both rows to distinct created_at times, so a ranking that
+	// (wrongly) read created_at would put Refreshed (2020) ahead of Other
+	// (2021) even after the refresh below.
+	_, err = s.db.Exec("UPDATE restaurant_metadata SET created_at = ?, updated_at = ? WHERE id = ?", "2020-01-01 00:00:00", "2020-01-01 00:00:00", original.ID)
+	require.NoError(t, err)
+	_, err = s.db.Exec("UPDATE restaurant_metadata SET created_at = ?, updated_at = ? WHERE id = ?", "2021-01-01 00:00:00", "2021-01-01 00:00:00", otherMeta.ID)
+	require.NoError(t, err)
+
+	updated, err := s.UpsertMetadata(refreshed.ID, "collected_by", "agent-c")
+	require.NoError(t, err)
+	assert.Equal(t, "2020-01-01 00:00:00", updated.CreatedAt, "an upsert keeps the first-insert time as created_at")
+	assert.Greater(t, updated.UpdatedAt, "2021-01-01 00:00:00", "an upsert advances updated_at to now")
+	assert.Equal(t, "agent-c", updated.Value)
+
+	coverage, err := s.Coverage(refreshed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, KindCoverage{Count: 1, LastCollectedAt: updated.UpdatedAt}, coverage.Metadata)
+
+	gaps, err := s.Gaps("metadata", 20)
+	require.NoError(t, err)
+	require.Len(t, gaps, 2)
+	assert.Equal(t, other.ID, gaps[0].RestaurantID, "the refreshed restaurant rotates off the head of the metadata gaps ranking")
+	assert.Equal(t, "2021-01-01 00:00:00", gaps[0].LastCollectedAt)
+	assert.Equal(t, refreshed.ID, gaps[1].RestaurantID)
+	assert.Equal(t, updated.UpdatedAt, gaps[1].LastCollectedAt)
 }
 
 func TestGapsRanksEmptiestFirst(t *testing.T) {
