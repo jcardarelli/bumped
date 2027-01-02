@@ -4,10 +4,12 @@ Written 2026-12-31 alongside PR #67 (Bazel consolidation); the consolidation
 shipped as squash commit 98114a7 on main, and semantic-release cut v1.8.0
 from it the same day. This doc is the post-merge backlog: measured
 baselines, evaluated levers with verdicts, and re-measurement recipes so
-future speed work starts from data, not vibes. One lever has since been
-applied — D5, the cached govulncheck toolchain (PR #77); none of the others
-has been, and the shipped consolidation remains the accepted baseline
-(decision D1 below). A later change (branch `chore/ci-bazel-go`) also dropped
+future speed work starts from data, not vibes. Several follow-ups have
+since been applied — D5, the cached govulncheck toolchain (PR #77); D7,
+the cached no-nogo formatting binary (PR #90); D8, the Bazel repository
+cache (PR #91); and D9, the serialised first invocation (PR #92) — while
+L1/L2/L4 below remain deferred on their stated triggers. A later change
+(branch `chore/ci-bazel-go`) also dropped
 `actions/setup-go`: the gofmt and govulncheck hygiene steps now run on the Go
 SDK Bazel itself downloads (the `go_sdk` pin in MODULE.bazel) through a small
 helper (`//bazel/toolchain`), so a CI run provisions exactly one Go
@@ -26,7 +28,10 @@ toolchain instead of two version-matched copies.
 - One required workflow: `.github/workflows/ci.yml`, job `bazel`. Required
   contexts (ruleset `main`): `semantic-pr-lint`, `danger`, `bazel` — exact
   names, no patterns.
-- Step order: checkout → bazelisk install → BuildBuddy rc
+- Step order: checkout → bazelisk install → pnpm/Node setup + background
+  Spectral lint start (collected at the end, mirroring govulncheck; the
+  setup actions are serial, only the lint shell is backgrounded) →
+  BuildBuddy rc
   generation (remote cache + BES config, plus `build --repository_cache`
   pointing at `${RUNNER_TEMP}/bazel-repository-cache`, emitted before the
   BuildBuddy secret checks so keyless fork PRs still get it) →
@@ -50,9 +55,9 @@ toolchain instead of two version-matched copies.
   executable and the generated repo_config once with `bazel build` and
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
-  rules_go nogo analyzers) → collect the background govulncheck result
-  (waits for its exit-status file and propagates it; runs even when earlier
-  steps fail via `!cancelled()`).
+  rules_go nogo analyzers) → collect the background govulncheck and
+  Spectral results (wait for their exit-status files and propagate them;
+  run even when earlier steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
 
 ## Measured baselines (GitHub ubuntu-latest, Dec 2026)
@@ -85,6 +90,20 @@ measurements, not a fresh baseline for the expanded drift gate):
 | gofmt + vet + govulncheck | ~34s | ~24s of it is govulncheck tool-fetch silence before first output |
 | **Drift gate (cached gazelle binary)** | **~5–10s** | **Gazelle executable + generated repo_config cached via `actions/cache` (keyed on gazelle version, OS/arch, and hashes of `MODULE.bazel*`/`go.mod`/`go.sum`); runs standalone without Skyframe analysis. On cold cache, `bazel build @gazelle//cmd/gazelle` takes ~60s once.** |
 | `bazel test //...` | 48s | floor: loading/analysis of ~23 targets with every test cached |
+
+### Current steady state (Jan 2027, after #89–#92)
+
+| Run | Cache state | Wall | Long pole |
+|---|---|---|---|
+| #90 main (`53233831507`) | repository cache did not exist; formatting cold | ~119s | formatting build 72s elapsed (3.6s critical path) |
+| #91 PR (`53234774228`) | repository cache cold (new); formatting hit | ~128s | drift step 87s waiting on the background `sdk-bin` lock (D9) |
+| #92 PR (`53235679277`) | repository cold (restore raced the #91 main save by 5s); formatting hit | ~102s | foreground SDK resolution 50.1s elapsed; drift back to 2s |
+| #92 main (`53236456869`) | repository warm; formatting hit | ~67s | SDK resolution 14.4s elapsed; test 7.4s |
+
+Warm steady state is now ~67s wall, down from the 205s PR #67 baseline
+above. The residual first-invocation cost is Skyframe analysis and
+repository extraction on a fresh runner, not fetches or action
+execution: critical paths throughout these runs are 1–4s.
 
 Why the regression vs the old 90s is mostly *by design*: every PR now
 exercises Go + SPA bundle + client-drift + OpenAPI lint + helm under one
@@ -363,6 +382,9 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   dominate regardless. *Executed:* this PR; the PR run itself is cold
   (readonly BuildBuddy key on PRs, per-branch `actions/cache` scope),
   so the warm-cache effect is measured on the next PR after merge.
+  *Validated:* the #92 merge-to-main run (`53236456869`) restored the
+  cache in 7s (~293MB) and foreground SDK resolution fell from 50.1s
+  elapsed cold (#92 PR) to 14.4s warm.
 - **D9 (2027-01-02):** serialise the first Bazel invocation. Resolving the
   SDK bin used to run inside the background govulncheck shell, where it
   grabbed the Bazel server lock on a fresh runner and made the drift
@@ -377,6 +399,28 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   but it is now attributed to the step that pays it, the drift step shows
   only its own work, and an SDK-resolution failure fails fast at its own
   step instead of surfacing at the collect step after the tests.
+  *Validated:* on the #92 merge-to-main run the drift step took 3s
+  (vs 87s on the #91 PR run) with the full cost visible in the
+  foreground resolution step.
+- **D10 (2027-01-02):** *evaluated and rejected for now* — hosting the
+  Spectral lint in Bazel via `aspect_rules_js` (evaluation PR #94:
+  hermetic Node 24.9.0 toolchain, `npm_translate_lock` over the root
+  lockfile, `//:spectral_test` through a first-party CJS entry wrapper).
+  It works (warm test 0.8–1.2s, corrupted-spec negative test fails
+  correctly, local cold fetch+link 12.4s), but the CI run measured a
+  2m3s job vs 1m28s for the native backgrounded lint in PR #93: the
+  `bazel test` step took 18.9s elapsed (1,137 processes, mostly linking
+  the npm tree locally on a read-only-key PR run), and the MODULE change
+  itself invalidated the repository, formatting-toolchain, and gazelle
+  caches for that run. Warm steady state would likely converge near the
+  native approach's (setup actions removed, link actions remote-cached
+  after a main run), so the expected saving is within noise, while the
+  costs are permanent: a larger module graph, lockfile-change extension
+  re-evaluation, an empty `onlyBuiltDependencies` declaration, and a
+  near-term `aspect_rules_js` → `rules_js` v4 rename migration. The #78
+  trigger remains the revisit condition: a real Bazel-hosted JS workload
+  beyond this one lint CLI. PR #94 closed unmerged; this entry is its
+  surviving record.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
