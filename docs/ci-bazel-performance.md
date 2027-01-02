@@ -55,7 +55,9 @@ toolchain instead of two version-matched copies.
   executable and the generated repo_config once with `bazel build` and
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
-  rules_go nogo analyzers) → collect the background govulncheck and
+  rules_go nogo analyzers) → build the OCI image (`race=false`/`pure`
+  overrides) and docker-smoke it (D11) → collect the background
+  govulncheck and
   Spectral results (wait for their exit-status files and propagate them;
   run even when earlier steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
@@ -421,6 +423,22 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   trigger remains the revisit condition: a real Bazel-hosted JS workload
   beyond this one lint CLI. PR #94 closed unmerged; this entry is its
   surviving record.
-- Related backlog tracked elsewhere: `rules_oci` container target + smoke
-  check, `bazel coverage`, tuned golangci-lint adoption (org note of
-  2026-12-30).
+- **D11 (2027-01-02):** build the container image in Bazel with
+  `rules_oci 2.3.5` and smoke-test it in CI. `oci.pull` pins the same
+  base `.ko.yaml` publishes from (`cgr.dev/chainguard/static`,
+  `latest-tzdata` by digest, linux/amd64 only); a `tar.bzl` layer
+  carries the `go_binary` (entrypoint `/bumped_/bumped`, the rules_go
+  output layout); `oci_load`'s tarball output group is built with
+  `race=false` + `pure` command-line overrides — mirroring the toolchain
+  helper — because the generated rc applies race at build scope and the
+  image must never ship a race-instrumented binary. Locally (WSL) the
+  first image build took 26.6s elapsed for the new config, the layer
+  contains only the executable (0755, statically linked and stripped by
+  rules_go defaults), and the extracted binary serves `/ping`. Known
+  deltas vs `ko`: amd64-only (no `oci_image_index` yet), no trimpath
+  (no such rules_go config flag in 0.66), and the base/flags must track
+  `.ko.yaml` by hand. `ko` remains the publisher; adopting `oci_push`
+  is the follow-up only if publishing migration is wanted, at which
+  point the L4 masorange trigger (OCI publishing) also comes into scope.
+- Related backlog tracked elsewhere: `bazel coverage`, tuned
+  golangci-lint adoption (org note of 2026-12-30).
