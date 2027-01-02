@@ -365,12 +365,10 @@ jobs:
             --remote_download_all \
             --@rules_go//go/config:race=false --@rules_go//go/config:pure
 
-      # `docker load` of the multi-arch OCI-layout tarball does not
-      # reliably register the tag on daemons without the containerd
-      # snapshotter (observed on the first multi-arch CI run: load
-      # reported success, `docker run` then tried to pull from Docker
-      # Hub), so the index tarball is asserted structurally here and the
-      # runnable smoke uses the single-arch docker-format tarball.
+      # The smoke itself (index assertion + docker load/run/ping) lives
+      # in bazel/oci_smoke.sh so the workflow step stays a thin call;
+      # see the comment there for why the runnable smoke uses the
+      # single-arch docker-format tarball.
       - name: Smoke test OCI image
         run: |
           tarball_index=$(find bazel-bin/apps/api/cmd/bumped/image_load -name tarball.tar | head -1)
@@ -379,33 +377,7 @@ jobs:
             echo "::error::OCI tarballs not found under bazel-bin/apps/api/cmd/bumped"
             exit 1
           fi
-          index_dir=$(mktemp -d)
-          tar -xf "${tarball_index}" -C "${index_dir}"
-          python3 -c '
-          import json, sys
-          root = sys.argv[1]
-          outer = json.load(open(root + "/index.json"))
-          inner_path = root + "/blobs/sha256/" + outer["manifests"][0]["digest"].split(":")[1]
-          inner = json.load(open(inner_path))
-          archs = sorted(m["platform"]["architecture"] for m in inner["manifests"])
-          assert archs == ["amd64", "arm64"], archs
-          print("index architectures:", archs)
-          ' "${index_dir}"
-          docker load --input "${tarball}"
-          docker run --detach --name bumped-smoke --rm \
-            --env DB=/tmp/bumped.db --publish 8083:8083 bumped:latest
-          response=""
-          for _ in $(seq 1 30); do
-            response=$(curl -fsS http://127.0.0.1:8083/ping 2>/dev/null) && break
-            sleep 1
-          done
-          if [[ "${response}" != "pong" ]]; then
-            echo "::error::OCI smoke test failed; container logs follow"
-            docker logs bumped-smoke || true
-            docker rm -f bumped-smoke || true
-            exit 1
-          fi
-          docker rm -f bumped-smoke
+          bash bazel/oci_smoke.sh "${tarball_index}" "${tarball}"
 
       - name: Check vulnerability results
         if: ${{ !cancelled() }}
