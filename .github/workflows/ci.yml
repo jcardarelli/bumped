@@ -305,11 +305,12 @@ jobs:
         run: |
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary
 
-      # Build the OCI image with the shipped binary configuration. The
-      # generated rc applies race at build scope (for the analysis-cache
-      # reasons in D1-era notes), so override it here along with pure
-      # (no cgo), mirroring the toolchain helper's race=false override:
-      # the image must never contain a race-instrumented binary.
+      # Build the OCI image. The shipped binary configuration
+      # (race=false + pure) is enforced by the transition in
+      # bazel/oci.bzl on both the multi-arch index and the single-arch
+      # amd64 tarball, so no command-line overrides are needed here
+      # even though the generated rc applies race at build scope: the
+      # image must never contain a race-instrumented binary (D13).
       # --remote_download_all is required because the rc sets
       # --remote_download_minimal, which can leave a cache-hit tarball
       # unmaterialized in bazel-bin.
@@ -317,8 +318,7 @@ jobs:
         run: |
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
             build //apps/api/cmd/bumped:image_tarball //apps/api/cmd/bumped:image_tarball_amd64 \
-            --remote_download_all \
-            --@rules_go//go/config:race=false --@rules_go//go/config:pure
+            --remote_download_all
 
       # The smoke itself (index assertion + docker load/run/ping) lives
       # in bazel/oci_smoke.sh so the workflow step stays a thin call;

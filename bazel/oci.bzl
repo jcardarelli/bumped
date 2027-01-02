@@ -61,8 +61,9 @@ def multi_arch_oci_image(binary, base, entrypoint, repo_tags):
     Creates app_layer (tar), image (oci_image), linux_amd64/linux_arm64
     platforms, images (per-platform transition), index
     (oci_image_index), image_load (oci_load, format=oci, for the index),
-    image_load_amd64 (oci_load, docker format, host-arch single image
-    for `docker load` smoke tests), and the image_tarball /
+    image_load_amd64 (oci_load, docker format, via image_amd64, a
+    single-platform instance of the same transition, for `docker load`
+    smoke tests), and the image_tarball /
     image_tarball_amd64 filegroups exporting their tarballs. All are
     manual-tagged so `bazel test //...` does not build them; build the
     tarballs by explicit label.
@@ -114,6 +115,19 @@ def multi_arch_oci_image(binary, base, entrypoint, repo_tags):
         tags = ["manual"],
     )
 
+    # Single-platform instance of the same transition for the
+    # docker-format tarball below: routing :image through it pins
+    # race=false + pure (and linux/amd64) regardless of the caller's
+    # command-line config, instead of inheriting host-config race/pure
+    # flags. The amd64 configured target is identical to the amd64
+    # branch of :images, so building both tarballs shares one compile.
+    _multi_arch(
+        name = "image_amd64",
+        image = ":image",
+        platforms = [":linux_amd64"],
+        tags = ["manual"],
+    )
+
     oci_image_index(
         name = "index",
         images = [":images"],
@@ -130,7 +144,7 @@ def multi_arch_oci_image(binary, base, entrypoint, repo_tags):
 
     oci_load(
         name = "image_load_amd64",
-        image = ":image",
+        image = ":image_amd64",
         repo_tags = repo_tags,
         tags = ["manual"],
     )
