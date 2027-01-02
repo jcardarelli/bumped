@@ -28,13 +28,13 @@ toolchain instead of two version-matched copies.
   names, no patterns.
 - Step order: checkout → bazelisk install → BuildBuddy rc
   generation (remote cache + BES config) → gofmt (`bazelisk run
-  //bazel/toolchain -- check-fmt "$GITHUB_WORKSPACE"`; the SDK's gofmt,
-  located relative to Bazel's output base — no host toolchain; deliberately
-  outside buildbuddy.bazelrc so the build-scope race flag doesn't compile the
-  wrapper with CGO) → start background
+  //bazel/toolchain -- check-fmt "$GITHUB_WORKSPACE"` with the generated rc,
+  `--remote_download_all`, and `race=false`; the SDK's gofmt, located relative
+  to Bazel's output base — no host toolchain) → start background
   govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
   `go install` only on cache miss — D5/PR #77; installed and run with the
-  same Bazel SDK via `//bazel/toolchain -- sdk-bin` prepended to PATH,
+  same Bazel SDK via the non-race, remote-cache `//bazel/toolchain -- sdk-bin`
+  invocation prepended to PATH,
   `GOTOOLCHAIN=local`; the live vulnerability DB
   query overlaps the Bazel steps) → **drift gate (runs the cached,
   standalone `@gazelle//cmd/gazelle` executable from `/tmp/gazelle-cache`,
