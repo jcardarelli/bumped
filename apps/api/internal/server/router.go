@@ -43,6 +43,7 @@ func (h *restaurantHandler) routes() []route {
 		{http.MethodGet, "/", h.redirectToRestaurantList},
 		{http.MethodGet, "/api/v1/restaurants", h.getRestaurants},
 		{http.MethodGet, "/api/v1/restaurants/search", h.searchRestaurants},
+		{http.MethodGet, "/api/v1/restaurants/gaps", h.listRestaurantGaps},
 		{http.MethodGet, "/api/v1/restaurant/{id}", h.getRestaurantByID},
 		{http.MethodPost, "/api/v1/restaurant/create", h.createRestaurant},
 		{http.MethodPatch, "/api/v1/restaurant/update/{id}", h.updateRestaurant},
@@ -62,6 +63,7 @@ func (h *restaurantHandler) routes() []route {
 		{http.MethodPost, "/api/v1/restaurant/{id}/metadata", h.upsertRestaurantMetadata},
 		{http.MethodDelete, "/api/v1/metadata/{id}", h.deleteMetadata},
 		{http.MethodPost, "/api/v1/restaurant/{id}/collected-data", h.ingestCollectedData},
+		{http.MethodGet, "/api/v1/restaurant/{id}/coverage", h.getRestaurantCoverage},
 	}
 }
 

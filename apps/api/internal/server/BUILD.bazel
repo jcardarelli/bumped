@@ -4,6 +4,7 @@ go_library(
     name = "server",
     srcs = [
         "bundle.go",
+        "coverage.go",
         "handlers.go",
         "metadata.go",
         "photos.go",
@@ -29,6 +30,7 @@ go_library(
 go_test(
     name = "server_test",
     srcs = [
+        "coverage_test.go",
         "items_test.go",
         "migration_dedupe_test.go",
         "migration_test.go",

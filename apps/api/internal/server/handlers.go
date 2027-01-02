@@ -55,7 +55,8 @@ func (h *restaurantHandler) getRestaurants(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// Bounds for the optional limit parameter on the search endpoint.
+// Bounds for the optional limit parameter on the search and gaps list
+// endpoints.
 const (
 	searchLimitDefault = 20
 	searchLimitMax     = 100

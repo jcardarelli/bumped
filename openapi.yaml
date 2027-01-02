@@ -143,6 +143,48 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/restaurants/gaps:
+    get:
+      tags: [collected-data]
+      summary: Rank restaurants by collected-data gaps
+      description: |
+        The collection work queue: every restaurant ranked by how little
+        collected data of one kind it has, emptiest first — fewest items,
+        then stalest last-collected time (never-collected first). An
+        orchestrating agent polls this, takes the first restaurant, and
+        collects what it is missing, so the database directs the work.
+      operationId: listRestaurantGaps
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          description: Collected-data kind to rank by.
+          schema:
+            type: string
+            enum: [photos, reviews, metadata]
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of restaurants to return, emptiest first.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Restaurants ranked emptiest first for the kind
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantGap"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/restaurant/{id}:
     get:
       tags: [restaurants]
@@ -636,6 +678,36 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/restaurant/{id}/coverage:
+    get:
+      tags: [collected-data]
+      summary: Get a restaurant's collected-data coverage
+      description: |
+        Per-kind item counts and last-collected timestamps for one
+        restaurant, so an orchestrating agent can decide what the
+        restaurant still needs before scraping — and delta-aware
+        collectors can fetch only what is missing. A kind with no items
+        reports count 0 and an empty `last_collected_at`. For metadata,
+        re-upserting an existing key counts as collecting again
+        (`last_collected_at` tracks the latest upsert), so refreshed
+        restaurants rotate down the gaps ranking.
+      operationId: getRestaurantCoverage
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The restaurant's collected-data coverage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantCoverage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     Id:
@@ -949,6 +1021,54 @@ components:
           type: integer
           minimum: 0
 
+    KindCoverage:
+      type: object
+      description: Coverage of one collected-data kind for a restaurant.
+      required: [count, last_collected_at]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        last_collected_at:
+          type: string
+          description: UTC timestamp assigned by the database to the newest item (for metadata, the most recent upsert); empty when count is 0.
+          example: "2026-01-15 12:00:00"
+
+    RestaurantCoverage:
+      type: object
+      description: A restaurant's collected-data coverage, one entry per kind.
+      required: [restaurant_id, photos, reviews, metadata]
+      properties:
+        restaurant_id:
+          type: integer
+          example: 1
+        photos:
+          $ref: "#/components/schemas/KindCoverage"
+        reviews:
+          $ref: "#/components/schemas/KindCoverage"
+        metadata:
+          $ref: "#/components/schemas/KindCoverage"
+
+    RestaurantGap:
+      type: object
+      description: One row of the gaps ranking — a restaurant's item count and last-collected time for a single kind.
+      required: [restaurant_id, name, count, last_collected_at]
+      properties:
+        restaurant_id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Alinea
+        count:
+          type: integer
+          minimum: 0
+          description: Items of the requested kind the restaurant has.
+        last_collected_at:
+          type: string
+          description: UTC timestamp assigned by the database to the newest item (for metadata, the most recent upsert); empty when count is 0.
+          example: "2026-01-15 12:00:00"
+
     RestaurantPhotoCreate:
       type: object
       description: JSON body for adding a photo (JSON cannot carry files; use multipart/form-data for uploads).
@@ -1047,8 +1167,8 @@ components:
 
     RestaurantMetadata:
       type: object
-      description: One free-form key/value pair collected for a restaurant. Keys are unique per restaurant.
-      required: [id, restaurant_id, key, value, created_at]
+      description: One free-form key/value pair collected for a restaurant. Keys are unique per restaurant. Upserting an existing key replaces its value and advances `updated_at`; `created_at` keeps the first-insert time.
+      required: [id, restaurant_id, key, value, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1064,7 +1184,11 @@ components:
           example: street only after 6pm
         created_at:
           type: string
-          description: UTC timestamp assigned by the database.
+          description: UTC timestamp assigned by the database when the key was first set.
+          example: "2026-01-15 12:00:00"
+        updated_at:
+          type: string
+          description: UTC timestamp assigned by the database when the key was last upserted.
           example: "2026-01-15 12:00:00"
 
     RestaurantMetadataUpsert:

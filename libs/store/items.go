@@ -359,20 +359,24 @@ func (s *Store) DeleteReview(id int) error {
 
 // RestaurantMetadata is one free-form key/value pair collected for a
 // restaurant. Keys are unique per restaurant; upserting an existing key
-// replaces its value.
+// replaces its value and advances UpdatedAt (CreatedAt keeps recording
+// the first insert). Coverage and gaps read UpdatedAt for the metadata
+// last-collected time, so refreshing existing keys counts as collecting
+// again.
 type RestaurantMetadata struct {
 	ID           int    `json:"id"`
 	RestaurantID int    `json:"restaurant_id"`
 	Key          string `json:"key"`
 	Value        string `json:"value"`
 	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
-const metadataColumns = "id, restaurant_id, key, value, created_at"
+const metadataColumns = "id, restaurant_id, key, value, created_at, updated_at"
 
 func scanRestaurantMetadata(scanner RowScanner) (RestaurantMetadata, error) {
 	var metadata RestaurantMetadata
-	err := scanner.Scan(&metadata.ID, &metadata.RestaurantID, &metadata.Key, &metadata.Value, &metadata.CreatedAt)
+	err := scanner.Scan(&metadata.ID, &metadata.RestaurantID, &metadata.Key, &metadata.Value, &metadata.CreatedAt, &metadata.UpdatedAt)
 	return metadata, err
 }
 
@@ -402,15 +406,19 @@ func (s *Store) ListMetadata(restaurantID int) ([]RestaurantMetadata, error) {
 }
 
 // UpsertMetadata inserts the key/value pair or replaces the value when the
-// restaurant already has that key, returning the stored row.
+// restaurant already has that key, returning the stored row. Replacing a
+// value advances UpdatedAt to now while CreatedAt keeps the first-insert
+// time, which is what lets coverage/gaps see the refresh as a collection.
+// updated_at is set explicitly (rather than relying on a column default)
+// because migration 00009 could only add it with a constant empty-string default.
 func (s *Store) UpsertMetadata(restaurantID int, key, value string) (RestaurantMetadata, error) {
 	return s.upsertMetadata(s.db, restaurantID, key, value)
 }
 
 func (s *Store) upsertMetadata(db dbExecutor, restaurantID int, key, value string) (RestaurantMetadata, error) {
 	_, err := db.Exec(
-		`INSERT INTO restaurant_metadata (restaurant_id, key, value) VALUES (?, ?, ?)
-		 ON CONFLICT(restaurant_id, key) DO UPDATE SET value = excluded.value`,
+		`INSERT INTO restaurant_metadata (restaurant_id, key, value, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+		 ON CONFLICT(restaurant_id, key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
 		restaurantID, key, value,
 	)
 	if err != nil {
@@ -552,6 +560,126 @@ func (s *Store) IngestCollectedData(restaurantID int, bundle CollectedDataBundle
 	}
 	committed = true
 	return summary, downloadURLs, nil
+}
+
+// ErrUnknownKind signals a collected-data kind other than photos,
+// reviews, or metadata (see Gaps).
+var ErrUnknownKind = errors.New("unknown collected-data kind")
+
+// KindCoverage summarizes one collected-data kind for a restaurant: how
+// many items exist and when the most recent one was collected. For
+// metadata, a re-upsert counts as collecting again, so LastCollectedAt
+// tracks the latest updated_at rather than created_at.
+// LastCollectedAt is empty when the restaurant has no items of the kind.
+type KindCoverage struct {
+	Count           int    `json:"count"`
+	LastCollectedAt string `json:"last_collected_at"`
+}
+
+// RestaurantCoverage is the collected-data coverage of one restaurant: a
+// count and last-collected timestamp per kind. Orchestrating agents poll
+// it to decide what a restaurant still needs without listing every item.
+type RestaurantCoverage struct {
+	RestaurantID int          `json:"restaurant_id"`
+	Photos       KindCoverage `json:"photos"`
+	Reviews      KindCoverage `json:"reviews"`
+	Metadata     KindCoverage `json:"metadata"`
+}
+
+// RestaurantGap ranks one restaurant in a Gaps listing for a single kind:
+// how many items of that kind it has and when the latest was collected
+// (empty when it has none).
+type RestaurantGap struct {
+	RestaurantID    int    `json:"restaurant_id"`
+	Name            string `json:"name"`
+	Count           int    `json:"count"`
+	LastCollectedAt string `json:"last_collected_at"`
+}
+
+// Coverage returns the per-kind counts and last-collected timestamps for
+// one restaurant, returning ErrNotFound when the restaurant does not
+// exist. Anchoring the query on the restaurants row makes existence and
+// aggregation a single round-trip (no row comes back for an unknown ID);
+// all three kinds are read in that one query so the snapshot is
+// consistent. Metadata's last-collected time is MAX(updated_at): an
+// upsert refreshes updated_at, so re-collecting existing keys counts.
+func (s *Store) Coverage(restaurantID int) (RestaurantCoverage, error) {
+	coverage := RestaurantCoverage{RestaurantID: restaurantID}
+	err := s.db.QueryRow(`
+		SELECT
+			(SELECT COUNT(*) FROM restaurant_photos WHERE restaurant_id = r.id),
+			(SELECT COALESCE(MAX(created_at), '') FROM restaurant_photos WHERE restaurant_id = r.id),
+			(SELECT COUNT(*) FROM restaurant_reviews WHERE restaurant_id = r.id),
+			(SELECT COALESCE(MAX(created_at), '') FROM restaurant_reviews WHERE restaurant_id = r.id),
+			(SELECT COUNT(*) FROM restaurant_metadata WHERE restaurant_id = r.id),
+			(SELECT COALESCE(MAX(updated_at), '') FROM restaurant_metadata WHERE restaurant_id = r.id)
+		FROM restaurants r WHERE r.id = ?
+	`, restaurantID).Scan(
+		&coverage.Photos.Count, &coverage.Photos.LastCollectedAt,
+		&coverage.Reviews.Count, &coverage.Reviews.LastCollectedAt,
+		&coverage.Metadata.Count, &coverage.Metadata.LastCollectedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RestaurantCoverage{}, ErrNotFound
+	}
+	if err != nil {
+		return RestaurantCoverage{}, err
+	}
+	return coverage, nil
+}
+
+// Gaps ranks every restaurant by how little collected data of kind
+// ("photos", "reviews", or "metadata") it has, emptiest first: fewest
+// items, then stalest last-collected (never-collected first), then
+// restaurant ID for a deterministic order. It is the work queue for
+// collection agents: poll it, take the first restaurant, fill its gap.
+// At most limit rows are returned; limits below 1 are clamped to 1. An
+// unknown kind returns ErrUnknownKind. For metadata the last-collected
+// time is MAX(updated_at), so re-upserting existing keys counts as
+// collecting again and rotates the restaurant down the ranking.
+func (s *Store) Gaps(kind string, limit int) ([]RestaurantGap, error) {
+	var table, collectedAt string
+	switch kind {
+	case "photos":
+		table, collectedAt = "restaurant_photos", "created_at"
+	case "reviews":
+		table, collectedAt = "restaurant_reviews", "created_at"
+	case "metadata":
+		table, collectedAt = "restaurant_metadata", "updated_at"
+	default:
+		return nil, ErrUnknownKind
+	}
+	if limit < 1 {
+		limit = 1
+	}
+	// The table and timestamp column come from the fixed switch above,
+	// never from caller input, so interpolating them is safe; every value
+	// stays a parameter.
+	rows, err := s.db.Query(`
+		SELECT r.id, r.name, COUNT(t.id), COALESCE(MAX(t.`+collectedAt+`), '')
+		FROM restaurants r
+		LEFT JOIN `+table+` t ON t.restaurant_id = r.id
+		GROUP BY r.id, r.name
+		ORDER BY COUNT(t.id) ASC, COALESCE(MAX(t.`+collectedAt+`), '') ASC, r.id ASC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	gaps := make([]RestaurantGap, 0)
+	for rows.Next() {
+		var gap RestaurantGap
+		if err := rows.Scan(&gap.RestaurantID, &gap.Name, &gap.Count, &gap.LastCollectedAt); err != nil {
+			return nil, err
+		}
+		gaps = append(gaps, gap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return gaps, nil
 }
 
 // SetMediaDir configures the directory that stores uploaded and downloaded

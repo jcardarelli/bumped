@@ -14,6 +14,7 @@ go_library(
         "00004_add_embeddings.sql",
         "00005_add_collected_restaurant_data.sql",
         "00008_add_phone_column.sql",
+        "00009_add_metadata_updated_at.sql",
     ],
     importpath = "github.com/jcardarelli/bumped/libs/migrations",
     visibility = ["//visibility:public"],
