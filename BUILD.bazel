@@ -1,9 +1,43 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+
 # The workspace-root package exists only to export the repo-root OpenAPI
 # contract for cross-package use (via //bazel:openapi_yaml, which feeds test
-# runfiles). Spectral linting runs natively in CI over the root package.json
-# pin, so .spectral.yaml needs no Bazel export. Everything else Bazel-related
-# lives under bazel/, or is one of the files Bazel mandates at the workspace
-# root (.bazelrc, .bazelversion, .bazelignore, MODULE.bazel + lock).
+# runfiles). Everything else Bazel-related lives under bazel/, or is one of
+# the files Bazel mandates at the workspace root (.bazelrc, .bazelversion,
+# .bazelignore, MODULE.bazel + lock).
 exports_files([
+    ".spectral.yaml",
     "openapi.yaml",
+    "package.json",
+    "pnpm-lock.yaml",
 ])
+
+# Link the direct dependencies from the root package.json (Spectral CLI)
+# into node_modules/ for the targets below. Evaluation of hosting the
+# contract lint in Bazel: see D10 in docs/ci-bazel-performance.md.
+npm_link_all_packages(name = "node_modules")
+
+js_binary(
+    name = "spectral",
+    data = [":node_modules/@stoplight/spectral-cli"],
+    entry_point = "spectral_main.cjs",
+)
+
+js_test(
+    name = "spectral_test",
+    args = [
+        "lint",
+        "openapi.yaml",
+        "--ruleset",
+        ".spectral.yaml",
+        "--fail-severity",
+        "warn",
+    ],
+    data = [
+        ".spectral.yaml",
+        "openapi.yaml",
+        ":node_modules/@stoplight/spectral-cli",
+    ],
+    entry_point = "spectral_main.cjs",
+)

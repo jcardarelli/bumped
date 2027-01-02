@@ -11,5 +11,8 @@
   },
   "dependencies": {
     "danger": "14.2.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": []
   }
 }
