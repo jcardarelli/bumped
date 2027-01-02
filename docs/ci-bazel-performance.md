@@ -52,8 +52,8 @@ toolchain instead of two version-matched copies.
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
   rules_go nogo analyzers; the formatting test
-  `//bazel/toolchain:toolchain_test` rides along too — see D12) → build the OCI image (`race=false`/`pure`
-  overrides) and docker-smoke it (D11) → collect the background
+  `//bazel/toolchain:toolchain_test` rides along too — see D12) → build the OCI image (shipped
+  `race=false`/`pure` config enforced by the `bazel/oci.bzl` transition; see D13) and docker-smoke it (D11) → collect the background
   govulncheck and
   Spectral results (wait for their exit-status files and propagate them;
   run even when earlier steps fail via `!cancelled()`).
@@ -473,5 +473,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   background step per D5 (no rules_go support, live vuln DB staleness).
   *Executed:* this change; validate on the PR run and watch the first
   main run after merge.
+- **D13 (2027-01-02):** route the single-arch amd64 tarball through the same transition as the index, closing the D11 gap where `image_load_amd64` hung directly off `:image` and inherited the caller's command-line config (so correctness depended on CI passing `--race=false --pure` on the Build OCI step), and compiled a second, host-configured amd64 `:bumped` distinct from the index's amd64 branch (`cquery` showed 3 configured `:bumped` targets across both tarballs). `_multi_arch` is now instantiated a second time with `platforms = [":linux_amd64"]` as `:image_amd64`, and `oci_load` points at it; the union drops to 2 configured targets and the shipped config is enforced by the transition on both legs regardless of caller flags (verified by building both tarballs under a `--race` command line and inspecting the extracted binary: `CGO_ENABLED=0`, no `-race`, vs. `-race=true`/`CGO_ENABLED=1` for a host race build). The test and image steps deliberately remain separate Bazel invocations: merging them was evaluated and deferred — it would save only one cold analysis (~1.6s in run 53249835034) while forcing `--remote_download_all` onto the test invocation and building both arches even when tests fail; revisit if analysis cost grows. CI drops the CLI overrides and keeps `--remote_download_all`.
+  *Executed:* this change; validate on the PR run and watch the first main run after merge.
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).
