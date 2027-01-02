@@ -26,13 +26,20 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GOVULNCHECK_VERSION: v1.11.0
+      # Bazelisk is pinned (version + linux-amd64 SHA-256, cross-checked
+      # against the GitHub release digest) instead of following
+      # releases/latest: .bazelversion pins the Bazel it downloads, but
+      # the wrapper binary itself was previously unpinned.
+      BAZELISK_VERSION: v1.31.0
+      BAZELISK_SHA256_LINUX_AMD64: 37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
     steps:
       - uses: actions/checkout@v7
 
       - name: Install bazelisk
         run: |
           curl -fsSL -o "${RUNNER_TEMP}/bazelisk" \
-            https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+            "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64"
+          echo "${BAZELISK_SHA256_LINUX_AMD64}  ${RUNNER_TEMP}/bazelisk" | sha256sum --check
           chmod +x "${RUNNER_TEMP}/bazelisk"
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
