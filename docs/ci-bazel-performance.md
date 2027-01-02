@@ -17,9 +17,11 @@ toolchain instead of two version-matched copies.
 > rules_js/pnpm Bazel toolchain were removed; server-side rendering (htmx
 > templates) is the UI direction. Every reference below to the SPA bundle,
 > generated-client drift, frontend node_modules, pnpm-lock dep churn, or the
-> Bazel-hosted Spectral lint is historical: those targets no longer exist,
-> Spectral now runs as a native CI step over the root manifest pin, and none
-> of the measurements were re-baselined against the reduced target set.
+> Bazel-hosted Spectral lint was historical after #78 dropped the SPA
+> (Spectral ran as a native CI step over the root manifest pin); the
+> aspect_rules_js evaluation in D10 proposes hosting it in Bazel again as
+> `//:spectral_test`, and none of the measurements below were re-baselined
+> against the reduced target set.
 
 ## Current shape
 
@@ -50,7 +52,9 @@ toolchain instead of two version-matched copies.
   executable and the generated repo_config once with `bazel build` and
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
-  rules_go nogo analyzers) → collect the background govulncheck result
+  rules_go nogo analyzers; the Spectral contract lint runs here as
+  `//:spectral_test` via aspect_rules_js — D10) → collect the background
+  govulncheck result
   (waits for its exit-status file and propagates it; runs even when earlier
   steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
@@ -377,6 +381,26 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   but it is now attributed to the step that pays it, the drift step shows
   only its own work, and an SDK-resolution failure fails fast at its own
   step instead of surfacing at the collect step after the tests.
+- **D10 (2027-01-02):** *evaluation* — question the #78 decision to keep
+  Spectral native and host the contract lint in Bazel via
+  `aspect_rules_js 3.6.1` (hermetic Node 24.9.0 toolchain from
+  `rules_nodejs 6.7.7`; `npm_translate_lock` over the root
+  `pnpm-lock.yaml`; `//:spectral_test` through a first-party CJS entry
+  wrapper, needed because an entry point inside the linked `node_modules`
+  tree conflicts with the package output). Local WSL measurements: cold
+  (expunged output base + wiped default repository cache) `spectral_test`
+  alone took 12.4s elapsed including fetching the Node toolchain and
+  Spectral's dependency closure and linking 856 actions; warm it passes
+  in 0.8s, and a deliberately corrupted `openapi.yaml` fails it
+  correctly. Costs found: the translate-lock lifecycle verifier requires
+  an explicit declaration (an empty `pnpm.onlyBuiltDependencies` in
+  `package.json` — no locked package here has build scripts); Node must
+  satisfy Spectral's engines (`^22 || >=24`); and the module graph gains
+  rules_js's transitive toolchains (lockfile +~6KB of summaries, with
+  generated npm repos resolved at fetch time, now covered by the D8
+  repository cache after the first save). This branch exists to be
+  chosen against PR #93's native backgrounding of the same lint — merge
+  only one, on the CI numbers recorded in the PR bodies.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
