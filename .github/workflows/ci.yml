@@ -123,9 +123,9 @@ jobs:
           # can leave a cache-hit executable unmaterialized in bazel-bin.
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
             build --remote_download_all --@rules_go//go/config:race=false \
-            //bazel/toolchain
+            //bazel/toolchain:toolchain
           toolchain_path=""
-          cquery_out=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files //bazel/toolchain 2>/dev/null | head -1)
+          cquery_out=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files //bazel/toolchain:toolchain 2>/dev/null | head -1)
           if [[ -n "${cquery_out}" ]]; then
             toolchain_path="${cquery_out/bazel-out\/*\/bin/bazel-bin}"
             [[ -x "${toolchain_path}" ]] || toolchain_path=""
@@ -134,7 +134,7 @@ jobs:
             toolchain_path=$(find bazel-bin -name toolchain -type f -executable 2>/dev/null | head -1)
           fi
           if [[ -z "${toolchain_path}" ]]; then
-            echo "::error::Could not locate built //bazel/toolchain binary"
+            echo "::error::Could not locate built //bazel/toolchain:toolchain binary"
             exit 1
           fi
           mkdir -p /tmp/toolchain-cache
