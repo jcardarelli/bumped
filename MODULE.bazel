@@ -14,9 +14,9 @@ bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
 
 # Hermetic OCI container image for the API binary (see D11 in
-# docs/ci-bazel-performance.md). rules_oci pulls the same chainguard
-# static base .ko.yaml publishes from, pinned by digest; tar.bzl layers
-# the binary and aspect_bazel_lib copies it to its in-image name.
+# docs/ci-bazel-performance.md). rules_oci pulls the chainguard static
+# base image (formerly .ko.yaml's defaultBaseImage), pinned by digest;
+# tar.bzl layers the binary into the image.
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "tar.bzl", version = "0.7.0")

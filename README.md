@@ -84,13 +84,13 @@ EMBED_PROVIDER=ollama EMBED_MODEL=nomic-embed-text DB=/tmp/bumped.db ./bumped
 
 Vectors are stored in the same SQLite file as packed float32 blobs alongside their model name. New and updated rows are embedded in the background; at startup the server backfills rows that are missing an embedding or were embedded by an older model. When no provider is configured — or the provider is unreachable — search degrades gracefully to keyword-only results. Pick a strategy per request with `?mode=keyword|semantic|hybrid` (default `hybrid`).
 
-## Container (`ko`)
-Building container images requires [`ko`](https://ko.build/install/) (`go install github.com/google/ko@latest` or `brew install ko`), or `go run github.com/google/ko@latest`:
+## Container
+Build the multi-arch (`linux/amd64` + `linux/arm64`) container image with Bazel and load it into Docker:
 ```sh
-IMAGE=$(ko build --local --base-import-paths ./apps/api/cmd/bumped)
-docker run -p 8083:8083 -v bumped-data:/data -e DB=/data/restaurants.db --rm "$IMAGE"
+bazel run //apps/api/cmd/bumped:image_load
+docker run -p 8083:8083 -v bumped-data:/data -e DB=/data/restaurants.db --rm bumped:latest
 ```
-Container build settings live in `.ko.yaml`.
+Image settings live in `MODULE.bazel` (base image digest) and `apps/api/cmd/bumped/BUILD.bazel`. On Windows, run Bazel through WSL (see `AGENTS.md`).
 
 ## API
 
