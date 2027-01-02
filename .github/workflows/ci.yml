@@ -44,6 +44,42 @@ jobs:
           chmod +x "${RUNNER_TEMP}/bazelisk"
           sudo mv "${RUNNER_TEMP}/bazelisk" /usr/local/bin/bazelisk
 
+      # govulncheck needs a Go toolchain: it shells out to `go` for module
+      # scanning, and `go install` builds the binary on cache misses.
+      # Provision it natively via setup-go at the version pinned in
+      # MODULE.bazel (parsed below, never hardcoded) instead of resolving
+      # Bazel's downloaded SDK through a `bazelisk run` (the former
+      # Resolve Go SDK bin step): that invocation was the job's first, so
+      # it paid cold server startup + Skyframe analysis (~31-34s warm,
+      # 50-85s cold) just to print a path (see D14 in
+      # docs/ci-bazel-performance.md). The analysis cost is not saved
+      # outright — the drift/test steps still pay it once — but the
+      # duplicate race=false-configured invocation disappears.
+      # GOTOOLCHAIN=local in the vulnerability step keeps the pin honest:
+      # if go.mod ever moves ahead of the MODULE.bazel pin, the native go
+      # fails loudly instead of silently downloading another toolchain.
+      # Two SDK copies are provisioned per run again (setup-go's plus
+      # Bazel's own via the repository cache) — the trade chore/ci-bazel-go
+      # originally removed, now justified by the measurements in D14.
+      - name: Read pinned Go version
+        id: go-version
+        run: |
+          v=$(sed -n 's/.*go_sdk.download(version = "\([^"]*\)").*/\1/p' MODULE.bazel)
+          if [[ -z "${v}" ]]; then
+            echo "::error::could not parse go_sdk version from MODULE.bazel"
+            exit 1
+          fi
+          echo "version=${v}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Go (for govulncheck)
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.go-version.outputs.version }}
+          # setup-go's cache targets the workspace module cache, which no
+          # native step uses (Bazel owns module fetching); the govulncheck
+          # binary has its own actions/cache below.
+          cache: false
+
       # Contract lint used to run inside Bazel off the (now removed) frontend
       # node_modules; the root manifest has always carried the same Spectral
       # pin, so lint natively instead of rebuilding a node toolchain for it.
@@ -164,8 +200,7 @@ jobs:
       # inside the `bazel test //...` step below: the formatting test is
       # a pure function of the //:go_sources inputs, so Bazel result
       # caching is correct and no separate toolchain cache, miss-build,
-      # or standalone-binary plumbing is needed. The `sdk-bin` half of
-      # the helper still serves the Resolve step below via `bazel run`.
+      # or standalone-binary plumbing is needed.
 
       - name: Cache govulncheck binary
         uses: actions/cache@v6
@@ -173,35 +208,10 @@ jobs:
           path: ~/go/bin/govulncheck
           key: govulncheck-${{ env.GOVULNCHECK_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
-      # Resolve the Go SDK bin in the foreground, serialised (D9). This
-      # `bazelisk run` used to execute inside the background govulncheck
-      # shell below, where it grabbed the Bazel server lock and made the
-      # drift gate's `mod tidy` wait ~85s for an invisible process (#91
-      # review). Running it here, alone, pays the cold fetch/analysis
-      # once and attributes it to this step; the background scan below
-      # then needs no Bazel invocation at all and overlaps drift+test.
-      # A failure here now fails the job at this step instead of at the
-      # collect step after the tests.
-      - name: Resolve Go SDK bin
-        run: |
-          # govulncheck shells out to `go` for module scanning; point it (and
-          # the install in the next step) at the same SDK Bazel builds with
-          # (//bazel/toolchain prints its bin dir) instead of a
-          # runner-preinstalled toolchain that could drift from the
-          # MODULE.bazel pin. GOTOOLCHAIN=local (set in the next step)
-          # keeps that promise: fail loudly rather than silently
-          # downloading another toolchain.
-          sdk_bin=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
-            run --remote_download_all --@rules_go//go/config:race=false \
-            //bazel/toolchain -- sdk-bin)
-          echo "SDK_BIN=${sdk_bin}" >> "${GITHUB_ENV}"
-          echo "Go SDK bin: ${sdk_bin}"
-
       - name: Start vulnerability check
         run: |
           (
             status=0
-            export PATH="${SDK_BIN}:${PATH}"
             export GOTOOLCHAIN=local
             if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
               go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
