@@ -177,24 +177,40 @@ jobs:
           path: ~/go/bin/govulncheck
           key: govulncheck-${{ env.GOVULNCHECK_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
+      # Resolve the Go SDK bin in the foreground, serialised (D9). This
+      # `bazelisk run` used to execute inside the background govulncheck
+      # shell below, where it grabbed the Bazel server lock and made the
+      # drift gate's `mod tidy` wait ~85s for an invisible process (#91
+      # review). Running it here, alone, pays the cold fetch/analysis
+      # once and attributes it to this step; the background scan below
+      # then needs no Bazel invocation at all and overlaps drift+test.
+      # On a formatting-toolchain cache miss the miss-build above already
+      # built this target in the same (race=false) configuration, so this
+      # invocation is warm. A failure here now fails the job at this step
+      # instead of at the collect step after the tests.
+      - name: Resolve Go SDK bin
+        run: |
+          # govulncheck shells out to `go` for module scanning; point it (and
+          # the install in the next step) at the same SDK Bazel builds with
+          # (//bazel/toolchain prints its bin dir) instead of a
+          # runner-preinstalled toolchain that could drift from the
+          # MODULE.bazel pin. GOTOOLCHAIN=local (set in the next step)
+          # keeps that promise: fail loudly rather than silently
+          # downloading another toolchain.
+          sdk_bin=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+            run --remote_download_all --@rules_go//go/config:race=false \
+            //bazel/toolchain -- sdk-bin)
+          echo "SDK_BIN=${sdk_bin}" >> "${GITHUB_ENV}"
+          echo "Go SDK bin: ${sdk_bin}"
+
       - name: Start vulnerability check
         run: |
           (
             status=0
-            # govulncheck shells out to `go` for module scanning; point it at
-            # the same SDK Bazel builds with (//bazel/toolchain prints its bin
-            # dir) instead of a runner-preinstalled toolchain that could drift
-            # from the MODULE.bazel pin. GOTOOLCHAIN=local keeps that promise:
-            # fail loudly rather than silently downloading another toolchain.
-            sdk_bin=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
-              run --remote_download_all --@rules_go//go/config:race=false \
-              //bazel/toolchain -- sdk-bin) || status=$?
-            if [[ "${status}" -eq 0 ]]; then
-              export PATH="${sdk_bin}:${PATH}"
-              export GOTOOLCHAIN=local
-              if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
-                go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
-              fi
+            export PATH="${SDK_BIN}:${PATH}"
+            export GOTOOLCHAIN=local
+            if [[ ! -x "$(go env GOPATH)/bin/govulncheck" ]]; then
+              go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" || status=$?
             fi
             if [[ "${status}" -eq 0 ]]; then
               "$(go env GOPATH)/bin/govulncheck" ./... || status=$?
