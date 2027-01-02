@@ -6,11 +6,11 @@ from it the same day. This doc is the post-merge backlog: measured
 baselines, evaluated levers with verdicts, and re-measurement recipes so
 future speed work starts from data, not vibes. Several follow-ups have
 since been applied — D5, the cached govulncheck toolchain (PR #77); D7,
-the cached no-nogo formatting binary (PR #90); D8, the Bazel repository
+the cached no-nogo formatting binary (PR #90, superseded by D12); D8, the Bazel repository
 cache (PR #91); and D9, the serialised first invocation (PR #92) — while
 L1/L2/L4 below remain deferred on their stated triggers. A later change
 (branch `chore/ci-bazel-go`) also dropped
-`actions/setup-go`: the gofmt and govulncheck hygiene steps now run on the Go
+`actions/setup-go`: the govulncheck hygiene step now runs on the Go
 SDK Bazel itself downloads (the `go_sdk` pin in MODULE.bazel) through a small
 helper (`//bazel/toolchain`), so a CI run provisions exactly one Go
 toolchain instead of two version-matched copies.
@@ -37,11 +37,7 @@ toolchain instead of two version-matched copies.
   BuildBuddy secret checks so keyless fork PRs still get it) →
   repository-cache restore (`actions/cache` keyed on `MODULE.bazel`,
   `MODULE.bazel.lock`, `go.mod`, `go.sum`, `.bazelversion`; exact key
-  only, no restore-keys — see D8) → gofmt (the cached
-  `//bazel/toolchain` binary from `/tmp/toolchain-cache`, built once on
-  cache miss with the generated rc, `--remote_download_all`, and
-  `race=false`, then run directly — `check-fmt` formats in-process with
-  `go/format`, so the binary needs no GOROOT; see D7) → resolve the Go SDK
+  only, no restore-keys — see D8) → resolve the Go SDK
   bin in the foreground (`//bazel/toolchain -- sdk-bin`, serialised so no
   two Bazel invocations contend for the server lock — see D9) → start
   background govulncheck (`actions/cache` binary keyed on the pinned
@@ -55,7 +51,8 @@ toolchain instead of two version-matched copies.
   executable and the generated repo_config once with `bazel build` and
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
-  rules_go nogo analyzers) → build the OCI image (`race=false`/`pure`
+  rules_go nogo analyzers; the formatting test
+  `//bazel/toolchain:toolchain_test` rides along too — see D12) → build the OCI image (`race=false`/`pure`
   overrides) and docker-smoke it (D11) → collect the background
   govulncheck and
   Spectral results (wait for their exit-status files and propagate them;
@@ -456,5 +453,25 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   which is also when the L4 masorange trigger comes into scope. Known
   delta vs the old `ko` build: no trimpath (no such rules_go config
   flag in 0.66).
+- **D12 (2027-01-02):** move the formatting check into the Bazel loop as
+  `//bazel/toolchain:toolchain_test`. Formerly CI ran a cached standalone
+  `check-fmt` binary over the checkout (D7), with a Bazel miss-build plus
+  binary-location plumbing on cache misses. Formatting is a pure function
+  of the source inputs, so Bazel result caching is correct, the marginal
+  cost inside `bazel test //...` is ~0 (the test step's analysis is
+  already paid), and the toolchain cache/miss-build steps are deleted.
+  The test receives every repo `.go` file as data via the root
+  `//:go_sources` filegroup, which aggregates a per-package `go_srcs`
+  filegroup from each Go package (a root glob cannot cross subpackage
+  boundaries; a new Go package must add its `go_srcs` to the aggregate or
+  its files escape the check). Two details matter: runfiles materialize
+  data files as symlinks, so `goFilesUnder` now includes symlinked `.go`
+  files (it still does not descend symlinked directories), and the test
+  fails if it finds zero files rather than passing vacuously. The
+  helper's `sdk-bin` subcommand is unchanged and still serves the
+  govulncheck Resolve step (D9); govulncheck itself stays a native
+  background step per D5 (no rules_go support, live vuln DB staleness).
+  *Executed:* this change; validate on the PR run and watch the first
+  main run after merge.
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).

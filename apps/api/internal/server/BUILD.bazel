@@ -53,3 +53,10 @@ go_test(
         "@in_yaml_go_yaml_v3//:yaml",
     ],
 )
+
+# Consumed by //:go_sources (the check-fmt test in //bazel/toolchain).
+filegroup(
+    name = "go_srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//:__pkg__"],
+)

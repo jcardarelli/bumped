@@ -31,3 +31,10 @@ multi_arch_oci_image(
     entrypoint = ["/bumped_/bumped"],
     repo_tags = ["bumped:latest"],
 )
+
+# Consumed by //:go_sources (the check-fmt test in //bazel/toolchain).
+filegroup(
+    name = "go_srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//:__pkg__"],
+)
