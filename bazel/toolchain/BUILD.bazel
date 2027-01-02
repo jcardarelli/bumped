@@ -4,11 +4,13 @@ go_library(
     name = "toolchain_lib",
     srcs = ["main.go"],
     importpath = "github.com/jcardarelli/bumped/bazel/toolchain",
+    tags = ["no-nogo"],
     visibility = ["//visibility:private"],
 )
 
 go_binary(
     name = "toolchain",
     embed = [":toolchain_lib"],
+    tags = ["no-nogo"],
     visibility = ["//visibility:public"],
 )

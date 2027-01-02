@@ -96,20 +96,56 @@ jobs:
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
 
+      # check-fmt formats in-process with go/format, so the built helper is
+      # self-contained (no GOROOT needed at runtime) and can be cached as a
+      # standalone executable, like the gazelle binary below. On a cache
+      # hit the formatting step is a plain binary run — no Bazel analysis
+      # or build at all. The key covers everything that can change the
+      # binary: its source, its BUILD file, and the module inputs that pin
+      # the SDK and rules_go. go.mod/go.sum are deliberately excluded: the
+      # helper is stdlib-only, so dependency bumps cannot change the binary
+      # (the SDK version is pinned in MODULE.bazel, which is hashed), and
+      # including them would only add spurious cache misses.
+      - name: Cache formatting toolchain binary
+        uses: actions/cache@v6
+        id: cache-toolchain
+        with:
+          path: /tmp/toolchain-cache
+          key: toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bazel/toolchain/main.go', 'bazel/toolchain/BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}
+
+      - name: Build formatting toolchain binary if not cached
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          # Override the build-scope race flag for this small local helper:
+          # command-line flags take precedence over the generated rc, and
+          # rules_go defines race as a bool_flag. --remote_download_all is
+          # required because the rc sets --remote_download_minimal, which
+          # can leave a cache-hit executable unmaterialized in bazel-bin.
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+            build --remote_download_all --@rules_go//go/config:race=false \
+            //bazel/toolchain:toolchain
+          toolchain_path=""
+          cquery_out=$(bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" cquery --output=files //bazel/toolchain:toolchain 2>/dev/null | head -1)
+          if [[ -n "${cquery_out}" ]]; then
+            toolchain_path="${cquery_out/bazel-out\/*\/bin/bazel-bin}"
+            [[ -x "${toolchain_path}" ]] || toolchain_path=""
+          fi
+          if [[ -z "${toolchain_path}" ]]; then
+            toolchain_path=$(find bazel-bin -name toolchain -type f -executable 2>/dev/null | head -1)
+          fi
+          if [[ -z "${toolchain_path}" ]]; then
+            echo "::error::Could not locate built //bazel/toolchain:toolchain binary"
+            exit 1
+          fi
+          mkdir -p /tmp/toolchain-cache
+          cp "${toolchain_path}" /tmp/toolchain-cache/toolchain
+          chmod +x /tmp/toolchain-cache/toolchain
+
       - name: Check formatting
         run: |
-          # Runs the SDK's gofmt (the same one Bazel compiles with) over the
-          # entire checkout. The underlying walk skips .git, node_modules, and
-          # Bazel output symlinks, so this is fast even with a large workspace.
-          # Use the remote cache for the toolchain build too. Override the
-          # build-scope race flag for this small local helper: command-line
-          # flags take precedence over the generated rc, and rules_go defines
-          # race as a bool_flag. --remote_download_all is required because the
-          # rc sets --remote_download_minimal, which can leave a cache-hit
-          # executable unmaterialized for `bazel run`.
-          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
-            run --remote_download_all --@rules_go//go/config:race=false \
-            //bazel/toolchain -- check-fmt "${GITHUB_WORKSPACE}"
+          # The underlying walk skips .git, node_modules, and Bazel output
+          # symlinks, so this is fast even with a large workspace.
+          /tmp/toolchain-cache/toolchain check-fmt "${GITHUB_WORKSPACE}"
 
       - name: Cache govulncheck binary
         uses: actions/cache@v6
