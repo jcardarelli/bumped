@@ -21,6 +21,7 @@ go_test(
     name = "store_test",
     srcs = [
         "embed_test.go",
+        "items_test.go",
         "store_test.go",
     ],
     embed = [":store"],

@@ -554,6 +554,115 @@ func (s *Store) IngestCollectedData(restaurantID int, bundle CollectedDataBundle
 	return summary, downloadURLs, nil
 }
 
+// ErrUnknownKind signals a collected-data kind other than photos,
+// reviews, or metadata (see Gaps).
+var ErrUnknownKind = errors.New("unknown collected-data kind")
+
+// KindCoverage summarizes one collected-data kind for a restaurant: how
+// many items exist and when the most recent one was collected.
+// LastCollectedAt is empty when the restaurant has no items of the kind.
+type KindCoverage struct {
+	Count           int    `json:"count"`
+	LastCollectedAt string `json:"last_collected_at"`
+}
+
+// RestaurantCoverage is the collected-data coverage of one restaurant: a
+// count and last-collected timestamp per kind. Orchestrating agents poll
+// it to decide what a restaurant still needs without listing every item.
+type RestaurantCoverage struct {
+	RestaurantID int          `json:"restaurant_id"`
+	Photos       KindCoverage `json:"photos"`
+	Reviews      KindCoverage `json:"reviews"`
+	Metadata     KindCoverage `json:"metadata"`
+}
+
+// RestaurantGap ranks one restaurant in a Gaps listing for a single kind:
+// how many items of that kind it has and when the latest was collected
+// (empty when it has none).
+type RestaurantGap struct {
+	RestaurantID    int    `json:"restaurant_id"`
+	Name            string `json:"name"`
+	Count           int    `json:"count"`
+	LastCollectedAt string `json:"last_collected_at"`
+}
+
+// Coverage returns the per-kind counts and last-collected timestamps for
+// one restaurant. It does not check that the restaurant exists — for an
+// unknown ID every count is zero; callers that need a 404 check first.
+// All three kinds are read in a single query so the snapshot is
+// consistent.
+func (s *Store) Coverage(restaurantID int) (RestaurantCoverage, error) {
+	coverage := RestaurantCoverage{RestaurantID: restaurantID}
+	err := s.db.QueryRow(`
+		SELECT
+			(SELECT COUNT(*) FROM restaurant_photos WHERE restaurant_id = ?),
+			(SELECT COALESCE(MAX(created_at), '') FROM restaurant_photos WHERE restaurant_id = ?),
+			(SELECT COUNT(*) FROM restaurant_reviews WHERE restaurant_id = ?),
+			(SELECT COALESCE(MAX(created_at), '') FROM restaurant_reviews WHERE restaurant_id = ?),
+			(SELECT COUNT(*) FROM restaurant_metadata WHERE restaurant_id = ?),
+			(SELECT COALESCE(MAX(created_at), '') FROM restaurant_metadata WHERE restaurant_id = ?)
+	`, restaurantID, restaurantID, restaurantID, restaurantID, restaurantID, restaurantID).Scan(
+		&coverage.Photos.Count, &coverage.Photos.LastCollectedAt,
+		&coverage.Reviews.Count, &coverage.Reviews.LastCollectedAt,
+		&coverage.Metadata.Count, &coverage.Metadata.LastCollectedAt,
+	)
+	if err != nil {
+		return RestaurantCoverage{}, err
+	}
+	return coverage, nil
+}
+
+// Gaps ranks every restaurant by how little collected data of kind
+// ("photos", "reviews", or "metadata") it has, emptiest first: fewest
+// items, then stalest last-collected (never-collected first), then
+// restaurant ID for a deterministic order. It is the work queue for
+// collection agents: poll it, take the first restaurant, fill its gap.
+// At most limit rows are returned; limits below 1 are clamped to 1. An
+// unknown kind returns ErrUnknownKind.
+func (s *Store) Gaps(kind string, limit int) ([]RestaurantGap, error) {
+	var table string
+	switch kind {
+	case "photos":
+		table = "restaurant_photos"
+	case "reviews":
+		table = "restaurant_reviews"
+	case "metadata":
+		table = "restaurant_metadata"
+	default:
+		return nil, ErrUnknownKind
+	}
+	if limit < 1 {
+		limit = 1
+	}
+	// The table name comes from the fixed switch above, never from caller
+	// input, so interpolating it is safe; every value stays a parameter.
+	rows, err := s.db.Query(`
+		SELECT r.id, r.name, COUNT(t.id), COALESCE(MAX(t.created_at), '')
+		FROM restaurants r
+		LEFT JOIN `+table+` t ON t.restaurant_id = r.id
+		GROUP BY r.id, r.name
+		ORDER BY COUNT(t.id) ASC, COALESCE(MAX(t.created_at), '') ASC, r.id ASC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	gaps := make([]RestaurantGap, 0)
+	for rows.Next() {
+		var gap RestaurantGap
+		if err := rows.Scan(&gap.RestaurantID, &gap.Name, &gap.Count, &gap.LastCollectedAt); err != nil {
+			return nil, err
+		}
+		gaps = append(gaps, gap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return gaps, nil
+}
+
 // SetMediaDir configures the directory that stores uploaded and downloaded
 // photo files. Passing an empty string disables local photo storage: photo
 // rows keep their source URLs and are served by redirect. Configure once at
