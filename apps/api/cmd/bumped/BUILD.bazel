@@ -1,6 +1,7 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index", "oci_load")
 load("@tar.bzl", "mutate", "tar")
+load(":transition.bzl", "multi_arch")
 
 go_library(
     name = "bumped_lib",
@@ -23,7 +24,8 @@ go_binary(
 # Container image for the binary above (see D11 in
 # docs/ci-bazel-performance.md). CI builds :image_tarball with
 # race=false + pure so the image never contains a race-instrumented or
-# cgo-linked binary; ko remains the publisher for now.
+# cgo-linked binary. Multi-arch: the same image is built per platform
+# via the multi_arch transition and aggregated into :index.
 tar(
     name = "app_layer",
     srcs = [":bumped"],
@@ -38,9 +40,40 @@ oci_image(
     tars = [":app_layer"],
 )
 
+platform(
+    name = "linux_amd64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+platform(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+)
+
+multi_arch(
+    name = "images",
+    image = ":image",
+    platforms = [
+        ":linux_amd64",
+        ":linux_arm64",
+    ],
+)
+
+oci_image_index(
+    name = "index",
+    images = [":images"],
+)
+
 oci_load(
     name = "image_load",
-    image = ":image",
+    format = "oci",
+    image = ":index",
     repo_tags = ["bumped:latest"],
 )
 

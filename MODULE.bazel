@@ -17,6 +17,7 @@ bazel_dep(name = "gazelle", version = "0.55.0")
 # docs/ci-bazel-performance.md). rules_oci pulls the same chainguard
 # static base .ko.yaml publishes from, pinned by digest; tar.bzl layers
 # the binary and aspect_bazel_lib copies it to its in-image name.
+bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "tar.bzl", version = "0.7.0")
 
@@ -27,12 +28,16 @@ oci.pull(
     # 2027-01-02 (same base image .ko.yaml uses). Bump deliberately.
     digest = "sha256:218b3cb8fca3cd3a092905bf31228eaa4f1f9e5c3034ebfb3939e2661b2fec44",
     image = "cgr.dev/chainguard/static",
-    platforms = ["linux/amd64"],
+    platforms = [
+        "linux/amd64",
+        "linux/arm64",
+    ],
 )
 use_repo(
     oci,
     "chainguard_static",
     "chainguard_static_linux_amd64",
+    "chainguard_static_linux_arm64",
 )
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
