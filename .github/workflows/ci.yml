@@ -268,7 +268,7 @@ jobs:
       #                //bazel:gazelle shell launcher, which needs runfiles)
       #   WORKSPACE  — the generated repo_config file
       - name: Cache gazelle binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         id: cache-gazelle
         with:
           path: /tmp/gazelle-cache
