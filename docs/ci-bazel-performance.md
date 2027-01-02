@@ -432,10 +432,12 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   `--platforms` transition adapted from the upstream multi-architecture
   example and aggregated by `oci_image_index`; `oci_load` needs
   `format = "oci"` for an index (the docker format rejects index media
-  types). The tarball output group is built with `race=false` + `pure`
-  command-line overrides — mirroring the toolchain helper — because the
-  generated rc applies race at build scope and the image must never ship
-  a race-instrumented binary. Locally (WSL) the first single-arch image
+  types). The transition itself pins `race=false` + `pure`, because the
+  generated rc and `.bazelrc` enable race at build/test scope and the
+  image must never ship a race-instrumented binary (race+pure also
+  fails analysis outright, which is how this was caught locally); the
+  image targets are `manual`-tagged so `bazel test //...` does not build
+  them, and CI builds the tarball explicitly. Locally (WSL) the first single-arch image
   build took 26.6s elapsed for the new config; the multi-arch index was
   verified to contain arm64+amd64 manifests with an AArch64 ELF
   (machine 183) in the arm64 layer, layers contain only the executable
