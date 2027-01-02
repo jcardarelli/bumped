@@ -61,31 +61,31 @@ platform(
 
 multi_arch(
     name = "images",
-    tags = ["manual"],
     image = ":image",
     platforms = [
         ":linux_amd64",
         ":linux_arm64",
     ],
+    tags = ["manual"],
 )
 
 oci_image_index(
     name = "index",
-    tags = ["manual"],
     images = [":images"],
+    tags = ["manual"],
 )
 
 oci_load(
     name = "image_load",
-    tags = ["manual"],
     format = "oci",
     image = ":index",
     repo_tags = ["bumped:latest"],
+    tags = ["manual"],
 )
 
 filegroup(
     name = "image_tarball",
-    tags = ["manual"],
     srcs = [":image_load"],
     output_group = "tarball",
+    tags = ["manual"],
 )
