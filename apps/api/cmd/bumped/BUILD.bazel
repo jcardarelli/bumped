@@ -1,7 +1,5 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index", "oci_load")
-load("@tar.bzl", "mutate", "tar")
-load(":transition.bzl", "multi_arch")
+load("//bazel:oci.bzl", "multi_arch_oci_image")
 
 go_library(
     name = "bumped_lib",
@@ -22,70 +20,14 @@ go_binary(
 )
 
 # Container image for the binary above (see D11 in
-# docs/ci-bazel-performance.md). The multi_arch transition enforces
-# race=false + pure so the image never contains a race-instrumented or
-# cgo-linked binary, regardless of caller flags. Multi-arch: the same
-# image is built per platform via that transition and aggregated into
-# :index. All image targets are manual so `bazel test //...` does not
-# build them; CI builds :image_tarball explicitly.
-tar(
-    name = "app_layer",
-    srcs = [":bumped"],
-    include_runfiles = False,
-    mutate = mutate(strip_prefix = package_name()),
-)
-
-oci_image(
-    name = "image",
+# docs/ci-bazel-performance.md). The macro in //bazel:oci.bzl builds it
+# per platform (linux/amd64 + linux/arm64) with the shipped binary
+# configuration enforced by transition (race=false + pure), aggregates
+# an index, and exposes tarballs; CI builds :image_tarball and
+# :image_tarball_amd64 explicitly and smoke-tests the latter.
+multi_arch_oci_image(
     base = "@chainguard_static",
+    binary = ":bumped",
     entrypoint = ["/bumped_/bumped"],
-    tags = ["manual"],
-    tars = [":app_layer"],
-)
-
-platform(
-    name = "linux_amd64",
-    constraint_values = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
-)
-
-platform(
-    name = "linux_arm64",
-    constraint_values = [
-        "@platforms//cpu:arm64",
-        "@platforms//os:linux",
-    ],
-)
-
-multi_arch(
-    name = "images",
-    image = ":image",
-    platforms = [
-        ":linux_amd64",
-        ":linux_arm64",
-    ],
-    tags = ["manual"],
-)
-
-oci_image_index(
-    name = "index",
-    images = [":images"],
-    tags = ["manual"],
-)
-
-oci_load(
-    name = "image_load",
-    format = "oci",
-    image = ":index",
     repo_tags = ["bumped:latest"],
-    tags = ["manual"],
-)
-
-filegroup(
-    name = "image_tarball",
-    srcs = [":image_load"],
-    output_group = "tarball",
-    tags = ["manual"],
 )
