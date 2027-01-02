@@ -490,15 +490,22 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   that the drift/test steps then largely re-paid in their own configs
   (the test step's analysis was ~5s warm-server vs ~20s cold; cf. D13's
   ~1.6s merged-analysis estimate on the same run, where Resolve had
-  already warmed the server). Expected net saving is therefore the
-  duplicate invocation minus setup-go's download (~10-20s), not the
-  step's full duration, and the PR run is the measurement. Costs
+  already warmed the server). The PR run (`53252917121`) then measured
+  the transfer directly: setup-go took ~1s (runner tool-cache hit),
+  the drift gate absorbed the first-invocation cost (19s vs 3s when
+  Resolve warmed the server), and the test step lost the warmed-server
+  benefit (44s elapsed, 3.7s critical path, vs 20s on the comparable
+  #97 PR run) — the cold-cache segment total is unchanged (63s → 64s),
+  so the expected warm-main saving is revised to ~0-10s, not the
+  step's full duration and not the ~10-20s initially estimated. Costs
   accepted: a second SDK copy is downloaded per run (setup-go's, in
   addition to Bazel's via the repository cache), and setup-go's module
   cache is disabled (`cache: false`) since no native step uses the
   workspace module cache. The background govulncheck shell no longer
   invokes Bazel at all, so D9's server-lock contention class is gone
   structurally rather than by serialisation. *Executed:* this change;
-  validate on the PR run and watch the first main run after merge.
+  the PR run above is the cold-cache measurement, and the warm-main
+  saving (~0-10s expected) should be confirmed on the first main run
+  after merge and this entry corrected if it lands outside that range.
 - Related backlog tracked elsewhere: `bazel coverage`, tuned
   golangci-lint adoption (org note of 2026-12-30).
