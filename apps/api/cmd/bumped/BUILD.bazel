@@ -1,4 +1,5 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//bazel:oci.bzl", "multi_arch_oci_image")
 
 go_library(
     name = "bumped_lib",
@@ -16,4 +17,17 @@ go_binary(
     name = "bumped",
     embed = [":bumped_lib"],
     visibility = ["//visibility:public"],
+)
+
+# Container image for the binary above (see D11 in
+# docs/ci-bazel-performance.md). The macro in //bazel:oci.bzl builds it
+# per platform (linux/amd64 + linux/arm64) with the shipped binary
+# configuration enforced by transition (race=false + pure), aggregates
+# an index, and exposes tarballs; CI builds :image_tarball and
+# :image_tarball_amd64 explicitly and smoke-tests the latter.
+multi_arch_oci_image(
+    base = "@chainguard_static",
+    binary = ":bumped",
+    entrypoint = ["/bumped_/bumped"],
+    repo_tags = ["bumped:latest"],
 )

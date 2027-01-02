@@ -4,7 +4,8 @@ name: CI
 # tests (Go tests incl. the router/OpenAPI sync, helm chart lint/template; Go
 # compilation doubles as `go vet` via the rules_go nogo analyzers registered
 # in MODULE.bazel); a native step lints the OpenAPI contract with the Spectral
-# CLI pinned in the root package.json, and fast hygiene steps (gofmt,
+# CLI pinned in the root package.json, a rules_oci build of the container
+# image plus a docker smoke test of it, and fast hygiene steps (gofmt,
 # govulncheck) ride along in the same job. Docs-only changes still report the
 # check — Bazel simply serves everything from cache.
 
@@ -348,6 +349,35 @@ jobs:
       - name: Bazel build and test
         run: |
           bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" test //... --verbose_test_summary
+
+      # Build the OCI image with the shipped binary configuration. The
+      # generated rc applies race at build scope (for the analysis-cache
+      # reasons in D1-era notes), so override it here along with pure
+      # (no cgo), mirroring the toolchain helper's race=false override:
+      # the image must never contain a race-instrumented binary.
+      # --remote_download_all is required because the rc sets
+      # --remote_download_minimal, which can leave a cache-hit tarball
+      # unmaterialized in bazel-bin.
+      - name: Build OCI image
+        run: |
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+            build //apps/api/cmd/bumped:image_tarball //apps/api/cmd/bumped:image_tarball_amd64 \
+            --remote_download_all \
+            --@rules_go//go/config:race=false --@rules_go//go/config:pure
+
+      # The smoke itself (index assertion + docker load/run/ping) lives
+      # in bazel/oci_smoke.sh so the workflow step stays a thin call;
+      # see the comment there for why the runnable smoke uses the
+      # single-arch docker-format tarball.
+      - name: Smoke test OCI image
+        run: |
+          tarball_index=$(find bazel-bin/apps/api/cmd/bumped/image_load -name tarball.tar | head -1)
+          tarball=$(find bazel-bin/apps/api/cmd/bumped/image_load_amd64 -name tarball.tar | head -1)
+          if [[ -z "${tarball_index}" || -z "${tarball}" ]]; then
+            echo "::error::OCI tarballs not found under bazel-bin/apps/api/cmd/bumped"
+            exit 1
+          fi
+          bash bazel/oci_smoke.sh "${tarball_index}" "${tarball}"
 
       - name: Check vulnerability results
         if: ${{ !cancelled() }}

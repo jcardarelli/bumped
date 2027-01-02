@@ -31,7 +31,7 @@ body:
       label: How are you running Bumped?
       options:
         - Go binary / go run
-        - Docker (ko-built image)
+        - Docker (Bazel-built image)
         - Helm / Kubernetes
         - Other
     validations:

@@ -55,7 +55,9 @@ toolchain instead of two version-matched copies.
   executable and the generated repo_config once with `bazel build` and
   caches both)** → `bazel test //...`
   (Go tests carry `-race` via `.bazelrc`; `go vet` rides along through the
-  rules_go nogo analyzers) → collect the background govulncheck and
+  rules_go nogo analyzers) → build the OCI image (`race=false`/`pure`
+  overrides) and docker-smoke it (D11) → collect the background
+  govulncheck and
   Spectral results (wait for their exit-status files and propagate them;
   run even when earlier steps fail via `!cancelled()`).
 - `concurrency` cancels in-progress runs per ref except on `main`.
@@ -421,6 +423,38 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   trigger remains the revisit condition: a real Bazel-hosted JS workload
   beyond this one lint CLI. PR #94 closed unmerged; this entry is its
   surviving record.
-- Related backlog tracked elsewhere: `rules_oci` container target + smoke
-  check, `bazel coverage`, tuned golangci-lint adoption (org note of
-  2026-12-30).
+- **D11 (2027-01-02):** build the container image in Bazel with
+  `rules_oci 2.3.5`, smoke-test it in CI, and remove `ko` entirely.
+  `oci.pull` pins the former `.ko.yaml` base (`cgr.dev/chainguard/static`,
+  `latest-tzdata` by digest) for both linux/amd64 and linux/arm64; a
+  `tar.bzl` layer carries the `go_binary` (entrypoint `/bumped_/bumped`,
+  the rules_go output layout); the per-arch images are built through a
+  `--platforms` transition adapted from the upstream multi-architecture
+  example and aggregated by `oci_image_index`; `oci_load` needs
+  `format = "oci"` for an index (the docker format rejects index media
+  types). The transition itself pins `race=false` + `pure`, because the
+  generated rc and `.bazelrc` enable race at build/test scope and the
+  image must never ship a race-instrumented binary (race+pure also
+  fails analysis outright, which is how this was caught locally); the
+  image targets are `manual`-tagged so `bazel test //...` does not build
+  them, and CI builds the tarball explicitly. All of this wiring lives
+  in the `multi_arch_oci_image` macro in `bazel/oci.bzl` (the cmd
+  BUILD file is one macro call), and the CI smoke (`bazel/oci_smoke.sh`)
+  asserts the index architectures structurally while running the single-arch
+  docker-format tarball: `docker load` of the OCI-layout index tarball
+  reported success on the runner but did not register a runnable tag
+  (no containerd snapshotter), which the first multi-arch CI run hit. Locally (WSL) the first single-arch image
+  build took 26.6s elapsed for the new config; the multi-arch index was
+  verified to contain arm64+amd64 manifests with an AArch64 ELF
+  (machine 183) in the arm64 layer, layers contain only the executable
+  (0755, statically linked and stripped by rules_go defaults), and the
+  extracted amd64 binary serves `/ping`. `ko` is gone (`.ko.yaml`
+  deleted): nothing published images from CI before (the release
+  workflow is semantic-release only and the helm chart references a
+  plain local `bumped` image), so no publish migration was needed;
+  `oci_push` becomes relevant only if a registry publish ever appears,
+  which is also when the L4 masorange trigger comes into scope. Known
+  delta vs the old `ko` build: no trimpath (no such rules_go config
+  flag in 0.66).
+- Related backlog tracked elsewhere: `bazel coverage`, tuned
+  golangci-lint adoption (org note of 2026-12-30).
