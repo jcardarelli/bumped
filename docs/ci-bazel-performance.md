@@ -321,15 +321,21 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   it. The `//bazel/toolchain` build spent 97 actions (79 of them compiling
   the rules_go nogo analyzer bundle as a tool) on a stdlib-only helper;
   tagging it `no-nogo` cuts the cold build to 13 actions (~19s → ~12s
-  locally). `check-fmt` now formats in-process with `go/format` instead of
+  locally). On CI the cold build still takes ~45s elapsed, but that is
+  Skyframe analysis and repository-fetch time (critical path only ~4s),
+  not action execution — and it is shared with the `bazel test` step that
+  follows on the same output base, so the action count is what dropped.
+  `check-fmt` now formats in-process with `go/format` instead of
   shelling out to the SDK's gofmt, so the binary is self-contained and CI
   caches it via `actions/cache` (keyed on the helper sources plus module
   inputs), running it directly on a hit — no Bazel analysis or build at
   all. `sdk-bin` still goes through Bazel (background, overlapped), and
   now also benefits from `no-nogo`. The helper loses `go vet` coverage —
   accepted: it is a single stdlib-only CI tool, not shipped code. *Executed:*
-  this PR; measure the formatting step on the PR run (cold cache) and on
-  the next PR after merge (warm cache).
+  this PR (run 53232145922 on a cold cache: 1m27s total, vs 2m22s–2m55s on
+  recent main runs); measure the warm-cache formatting step on the first PR
+  after merge — the merge-to-main run itself is expected to miss, since
+  PR-branch caches are not visible to the default branch.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
