@@ -47,6 +47,13 @@ jobs:
         run: |
           rc="${RUNNER_TEMP}/buildbuddy.bazelrc"
 
+          # Repository cache (D8): point every Bazel invocation that uses
+          # this rc at the directory the "Cache Bazel repository cache"
+          # step below restores. Emitted before the BuildBuddy secret
+          # checks so fork PRs without a key (early exit 0 below) still
+          # get it; the rc file exists either way.
+          echo "build --repository_cache=${RUNNER_TEMP}/bazel-repository-cache" >> "${rc}"
+
           if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
             # PR builds: read-only key. Can read cache + write BES events;
             # cannot upload to the cache (server-enforced by the key scope).
@@ -95,6 +102,23 @@ jobs:
             # triggers.
             if [[ -n "${extra_flags}" ]]; then echo "build ${extra_flags}"; fi
           } >> "${rc}"
+
+      # Bazel repository cache: downloaded external archives (the Go SDK,
+      # rules_go/gazelle/rules_shell, helm) restored to the path the
+      # generated rc points --repository_cache at, so fresh runners stop
+      # re-downloading them on every run. The BuildBuddy remote cache
+      # covers action results, not fetches. The key covers exactly the
+      # module inputs that pin those fetches, with no restore-keys:
+      # a fuzzy key could serve stale repositories after a bump, which
+      # is worse than a cold fetch (see D8 in
+      # docs/ci-bazel-performance.md). Note that go_deps module fetching
+      # is driven by the go tool and may bypass this cache; the expected
+      # win is the SDK and rules archives.
+      - name: Cache Bazel repository cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/bazel-repository-cache
+          key: bazel-repository-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'go.mod', 'go.sum', '.bazelversion') }}
 
       # check-fmt formats in-process with go/format, so the built helper is
       # self-contained (no GOROOT needed at runtime) and can be cached as a
