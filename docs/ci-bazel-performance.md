@@ -36,13 +36,14 @@ toolchain instead of two version-matched copies.
   `//bazel/toolchain` binary from `/tmp/toolchain-cache`, built once on
   cache miss with the generated rc, `--remote_download_all`, and
   `race=false`, then run directly — `check-fmt` formats in-process with
-  `go/format`, so the binary needs no GOROOT; see D7) → start background
-  govulncheck (`actions/cache` binary keyed on the pinned version + OS/arch,
-  `go install` only on cache miss — D5/PR #77; installed and run with the
-  same Bazel SDK via the non-race, remote-cache `//bazel/toolchain -- sdk-bin`
-  invocation prepended to PATH,
-  `GOTOOLCHAIN=local`; the live vulnerability DB
-  query overlaps the Bazel steps) → **drift gate (runs the cached,
+  `go/format`, so the binary needs no GOROOT; see D7) → resolve the Go SDK
+  bin in the foreground (`//bazel/toolchain -- sdk-bin`, serialised so no
+  two Bazel invocations contend for the server lock — see D9) → start
+  background govulncheck (`actions/cache` binary keyed on the pinned
+  version + OS/arch, `go install` only on cache miss — D5/PR #77;
+  installed and run with the SDK bin resolved above prepended to PATH and
+  `GOTOOLCHAIN=local`, no Bazel invocation of its own; the live
+  vulnerability DB query overlaps the Bazel steps) → **drift gate (runs the cached,
   standalone `@gazelle//cmd/gazelle` executable from `/tmp/gazelle-cache`,
   invoked as `update -bzlmod -repo_config <cached WORKSPACE>`, plus
   `bazelisk mod tidy` + `git diff --exit-code`; on cache miss, builds the
@@ -362,6 +363,20 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   dominate regardless. *Executed:* this PR; the PR run itself is cold
   (readonly BuildBuddy key on PRs, per-branch `actions/cache` scope),
   so the warm-cache effect is measured on the next PR after merge.
+- **D9 (2027-01-02):** serialise the first Bazel invocation. Resolving the
+  SDK bin used to run inside the background govulncheck shell, where it
+  grabbed the Bazel server lock on a fresh runner and made the drift
+  gate's `mod tidy` wait ~85s for an invisible process (#91 PR run
+  53234774228: drift step 87s, background `sdk-bin` build 84.8s elapsed
+  with a 4.6s critical path; pre-existing behaviour from backgrounding
+  govulncheck in D5, not introduced by #91). The `sdk-bin` resolution now
+  runs in the foreground as its own step (publishing `SDK_BIN` via
+  `GITHUB_ENV`), and the backgrounded part is only the `go install`/scan,
+  which needs no Bazel invocation and still overlaps drift+test. The cold
+  fetch/analysis cost is unchanged — it is paid exactly once either way —
+  but it is now attributed to the step that pays it, the drift step shows
+  only its own work, and an SDK-resolution failure fails fast at its own
+  step instead of surfacing at the collect step after the tests.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
