@@ -297,6 +297,20 @@ jobs:
 
       - name: Regenerate BUILD files, tidy modules, and check for drift
         run: |
+          # Warm-up build (D15): deliberately make this step the job's
+          # first Bazel invocation. Building the tiny toolchain helper
+          # in the race=false configuration loads the package graph into
+          # the server's Skyframe cache, which the following `mod tidy`
+          # and the test step then reuse — measured on main, this segment
+          # (warm-up + drift + test) was ~50s with the warm server vs
+          # ~72s when the test step paid cold analysis itself (#99 main
+          # run 53253555701, correcting D14's prediction). The binary is
+          # discarded; only the loading side effect matters, so no
+          # --remote_download_all is needed. This runs in the foreground
+          # inside this step, so no other invocation contends for the
+          # server lock (the D9 concern).
+          bazelisk --bazelrc="${RUNNER_TEMP}/buildbuddy.bazelrc" \
+            build --@rules_go//go/config:race=false //bazel/toolchain:toolchain
           # Standalone equivalent of `bazelisk run //bazel:gazelle`: the
           # gazelle() wrapper invokes the binary as `update` and prepends
           # `-bzlmod -repo_config <generated WORKSPACE>` so external deps
