@@ -1,12 +1,12 @@
 name: CI
 
 # The single required check for this repository. Bazel drives the builds and
-# tests (Go tests incl. the router/OpenAPI sync, helm chart lint/template; Go
-# compilation doubles as `go vet` via the rules_go nogo analyzers registered
-# in MODULE.bazel); a native step lints the OpenAPI contract with the Spectral
-# CLI pinned in the root package.json, and fast hygiene steps (gofmt,
-# govulncheck) ride along in the same job. Docs-only changes still report the
-# check — Bazel simply serves everything from cache.
+# tests (Go tests incl. the router/OpenAPI sync, helm chart lint/template,
+# and the Spectral contract lint via aspect_rules_js; Go compilation doubles
+# as `go vet` via the rules_go nogo analyzers registered in MODULE.bazel);
+# fast hygiene steps (gofmt, govulncheck) ride along in the same job.
+# Docs-only changes still report the check — Bazel simply serves everything
+# from cache.
 
 on:
   push:
@@ -332,20 +332,7 @@ jobs:
             exit "${status}"
           fi
 
-      # Contract lint used to run inside Bazel off the (now removed) frontend
-      # node_modules; the root manifest has always carried the same Spectral
-      # pin, so lint natively instead of rebuilding a node toolchain for it.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Lint OpenAPI contract (Spectral)
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm exec spectral lint openapi.yaml --ruleset .spectral.yaml --fail-severity warn
+      # The OpenAPI contract lint runs inside Bazel as //:spectral_test
+      # (aspect_rules_js over the root pnpm lockfile; see D10 in
+      # docs/ci-bazel-performance.md), so there is no native Node/pnpm
+      # setup tail in this job anymore.
