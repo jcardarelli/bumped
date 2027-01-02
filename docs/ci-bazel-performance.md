@@ -402,6 +402,25 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'export PATH="$HOME/.local/bin:$PATH";
   *Validated:* on the #92 merge-to-main run the drift step took 3s
   (vs 87s on the #91 PR run) with the full cost visible in the
   foreground resolution step.
+- **D10 (2027-01-02):** *evaluated and rejected for now* — hosting the
+  Spectral lint in Bazel via `aspect_rules_js` (evaluation PR #94:
+  hermetic Node 24.9.0 toolchain, `npm_translate_lock` over the root
+  lockfile, `//:spectral_test` through a first-party CJS entry wrapper).
+  It works (warm test 0.8–1.2s, corrupted-spec negative test fails
+  correctly, local cold fetch+link 12.4s), but the CI run measured a
+  2m3s job vs 1m28s for the native backgrounded lint in PR #93: the
+  `bazel test` step took 18.9s elapsed (1,137 processes, mostly linking
+  the npm tree locally on a read-only-key PR run), and the MODULE change
+  itself invalidated the repository, formatting-toolchain, and gazelle
+  caches for that run. Warm steady state would likely converge near the
+  native approach's (setup actions removed, link actions remote-cached
+  after a main run), so the expected saving is within noise, while the
+  costs are permanent: a larger module graph, lockfile-change extension
+  re-evaluation, an empty `onlyBuiltDependencies` declaration, and a
+  near-term `aspect_rules_js` → `rules_js` v4 rename migration. The #78
+  trigger remains the revisit condition: a real Bazel-hosted JS workload
+  beyond this one lint CLI. PR #94 closed unmerged; this entry is its
+  surviving record.
 - Related backlog tracked elsewhere: `rules_oci` container target + smoke
   check, `bazel coverage`, tuned golangci-lint adoption (org note of
   2026-12-30).
